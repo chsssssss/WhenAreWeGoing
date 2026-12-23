@@ -20,8 +20,16 @@ private fun colorSchemeFrom(palette: EonjePalette, dark: Boolean): ColorScheme {
             surface = palette.surface,
             onSurface = palette.textPrimary,
             surfaceVariant = palette.surfaceVariant,
+            // 지정하지 않으면 다이얼로그·메뉴·시트 바탕에 Material 기본값(보랏빛)이 섞인다.
+            surfaceTint = palette.surface,
+            surfaceContainerLowest = palette.background,
+            surfaceContainerLow = palette.surface,
+            surfaceContainer = palette.surface,
+            surfaceContainerHigh = palette.surface,
+            surfaceContainerHighest = palette.surfaceVariant,
             onSurfaceVariant = palette.textSecondary,
             outline = palette.border,
+            outlineVariant = palette.border,
             error = palette.danger,
         )
     } else {
@@ -35,8 +43,16 @@ private fun colorSchemeFrom(palette: EonjePalette, dark: Boolean): ColorScheme {
             surface = palette.surface,
             onSurface = palette.textPrimary,
             surfaceVariant = palette.surfaceVariant,
+            // 지정하지 않으면 다이얼로그·메뉴·시트 바탕에 Material 기본값(보랏빛)이 섞인다.
+            surfaceTint = palette.surface,
+            surfaceContainerLowest = palette.background,
+            surfaceContainerLow = palette.surface,
+            surfaceContainer = palette.surface,
+            surfaceContainerHigh = palette.surface,
+            surfaceContainerHighest = palette.surfaceVariant,
             onSurfaceVariant = palette.textSecondary,
             outline = palette.border,
+            outlineVariant = palette.border,
             error = palette.danger,
         )
     }

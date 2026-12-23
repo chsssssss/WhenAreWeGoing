@@ -1,16 +1,20 @@
 package com.github.chsssssss.eonje.ui.inbox
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.github.chsssssss.eonje.data.local.SavedPostEntity
 import com.github.chsssssss.eonje.data.worker.CaptionParsingWorker
+import com.github.chsssssss.eonje.domain.model.ResolveStatus
+import com.github.chsssssss.eonje.domain.model.UnresolvedReason
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
+import com.github.chsssssss.eonje.domain.usecase.PostMatchScheduler
 import com.github.chsssssss.eonje.domain.util.RelativeTimeFormatter
+import com.github.chsssssss.eonje.domain.util.captionPreview
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,22 +23,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
-import javax.inject.Inject
 
 private val STALE_THRESHOLD_MILLIS = TimeUnit.DAYS.toMillis(30)
 
 @HiltViewModel
 class InboxViewModel @Inject constructor(
     private val repository: SavedPostRepository,
-    @param:ApplicationContext private val context: Context,
+    private val postMatchScheduler: PostMatchScheduler,
+    workManager: WorkManager,
 ) : ViewModel() {
 
     private val showCleanupDialog = MutableStateFlow(false)
     private val pendingDeleteId = MutableStateFlow<String?>(null)
 
-    // 게시물별 CaptionParsingWorker가 아직 안 끝났으면 그 postId가 여기 들어있다 — 인박스에서 "정리 중" 표시용.
-    private val processingPostIds = WorkManager.getInstance(context)
+    // 게시물별 CaptionParsingWorker가 아직 안 끝났으면 그 postId가 여기 들어있다 — 정리함에서 "찾는 중" 표시용.
+    private val processingPostIds = workManager
         .getWorkInfosByTagFlow(CaptionParsingWorker.TAG)
         .map { infos -> infos.filter { !it.state.isFinished }.flatMap(WorkInfo::tags).toSet() }
 
@@ -58,6 +61,11 @@ class InboxViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = InboxUiState(),
         )
+
+    /** 못 찾은 게시물을 처음부터 다시 찾는다. 카드는 "찾는 중" 묶음으로 옮겨간다. */
+    fun onRetry(postId: String) {
+        viewModelScope.launch { postMatchScheduler.retry(postId) }
+    }
 
     fun onCleanupStaleClick() {
         showCleanupDialog.update { true }
@@ -94,10 +102,15 @@ class InboxViewModel @Inject constructor(
 
     private fun SavedPostEntity.toInboxItem(isProcessing: Boolean) = InboxItem(
         id = id,
-        instagramUrl = instagramUrl,
+        title = captionPreview(caption),
         relativeTime = RelativeTimeFormatter.format(createdAt),
+        state = when {
+            isProcessing -> InboxItemState.SEARCHING
+            status == ResolveStatus.NEEDS_REVIEW -> InboxItemState.NEEDS_CHOICE
+            else -> InboxItemState.NOT_FOUND
+        },
         extractedCount = extractedCount,
+        isNetworkError = unresolvedReason == UnresolvedReason.NETWORK_ERROR,
         thumbnailUrl = thumbnailUrl,
-        isProcessing = isProcessing,
     )
 }

@@ -18,21 +18,23 @@ import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.util.RelativeTimeFormatter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
 
-@OptIn(kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val savedPostRepository: SavedPostRepository,
@@ -48,8 +50,6 @@ class HomeViewModel @Inject constructor(
     private val folderFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
     private val folderPickerForPlaceId = MutableStateFlow<String?>(null)
     private val showCreateFolderSheet = MutableStateFlow(false)
-    private val folderAssignForPlaceId = MutableStateFlow<String?>(null)
-    private val folderAssignSelectedFolderId = MutableStateFlow<String?>(null)
 
     private val locationAvailability = MutableStateFlow(LocationAvailability.AVAILABLE)
     private val locationNoticeDismissed = MutableStateFlow(false)
@@ -60,63 +60,39 @@ class HomeViewModel @Inject constructor(
             availability.takeUnless { it == LocationAvailability.AVAILABLE || dismissed }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val showAddPlaceSheet = MutableStateFlow(false)
-    private val addPlaceQuery = MutableStateFlow("")
-    private val addPlaceResults = MutableStateFlow<List<PlaceCandidate>>(emptyList())
-    private val addPlaceSearching = MutableStateFlow(false)
-    private val addPlaceError = MutableStateFlow<String?>(null)
+    private val _newPlaceSearch = MutableStateFlow(NewPlaceSearchState())
+
+    /** 같은 검색어로 카카오에서 찾은 새 가게. 디바운스가 있는 독립된 흐름이라 메인 화면 상태와 따로 둔다. */
+    val newPlaceSearch: StateFlow<NewPlaceSearchState> = _newPlaceSearch.asStateFlow()
 
     private val _toastMessages = Channel<String>(Channel.BUFFERED)
     val toastMessages = _toastMessages.receiveAsFlow()
 
-    val showAddPlace: StateFlow<Boolean> = showAddPlaceSheet
-
-    // 메인 화면 상태의 거대한 combine 체인에 엮지 않고 따로 관리한다 — 검색 디바운스가 있는 독립된 흐름이라서다.
-    val addPlaceUiState: StateFlow<AddPlaceUiState> = combine(
-        addPlaceQuery, addPlaceResults, addPlaceSearching, addPlaceError,
-    ) { query, results, searching, error ->
-        AddPlaceUiState(query, results, searching, error)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AddPlaceUiState(),
-    )
-
     init {
         viewModelScope.launch {
-            addPlaceQuery
-                .debounce(400)
+            searchQuery
+                .map { it.trim() }
                 .distinctUntilChanged()
-                .collectLatest { query -> runAddPlaceSearch(query) }
+                .collectLatest { query -> searchNewPlaces(query) }
         }
     }
 
-    private suspend fun runAddPlaceSearch(query: String) {
-        if (query.isBlank()) {
-            addPlaceResults.value = emptyList()
-            addPlaceSearching.value = false
-            addPlaceError.value = null
+    // collectLatest라 다음 글자가 들어오면 기다리던 검색은 취소된다(디바운스).
+    private suspend fun searchNewPlaces(query: String) {
+        if (query.isEmpty()) {
+            _newPlaceSearch.value = NewPlaceSearchState()
             return
         }
-        addPlaceSearching.value = true
-        kakaoLocalRepository.searchPlaces(query)
-            .onSuccess {
-                addPlaceResults.value = it
-                addPlaceSearching.value = false
-                addPlaceError.value = null
-            }
-            .onFailure {
-                addPlaceResults.value = emptyList()
-                addPlaceSearching.value = false
-                addPlaceError.value = it.message ?: "검색에 실패했어요"
-            }
+        _newPlaceSearch.value = NewPlaceSearchState(isSearching = true)
+        delay(SEARCH_DEBOUNCE_MILLIS)
+        _newPlaceSearch.value = kakaoLocalRepository.searchPlaces(query).fold(
+            onSuccess = { found ->
+                val savedIds = placeRepository.observeAll().first().mapNotNull { it.kakaoPlaceId }.toSet()
+                NewPlaceSearchState(results = found.filterNot { it.kakaoPlaceId in savedIds })
+            },
+            onFailure = { NewPlaceSearchState(hasError = true) },
+        )
     }
-
-    // combine은 인자 5개까지만 받아서, 상세화면 폴더 변경 시트의 상태 둘을 먼저 하나로 묶는다.
-    private val folderAssignState: Flow<FolderAssignState> =
-        combine(folderAssignForPlaceId, folderAssignSelectedFolderId) { placeId, selectedFolderId ->
-            FolderAssignState(placeId, selectedFolderId)
-        }
 
     // combine은 인자 5개까지만 받아서, 화면 상태들을 하나로 묶어 한 자리를 차지하게 한다.
     private val viewState: Flow<ViewState> =
@@ -125,9 +101,8 @@ class HomeViewModel @Inject constructor(
             currentLocation,
             folderPickerForPlaceId,
             showCreateFolderSheet,
-            folderAssignState,
-        ) { selectedId, location, pickerFor, showCreateFolder, folderAssign ->
-            ViewState(selectedId, location, pickerFor, showCreateFolder, folderAssign)
+        ) { selectedId, location, pickerFor, showCreateFolder ->
+            ViewState(selectedId, location, pickerFor, showCreateFolder)
         }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -136,7 +111,7 @@ class HomeViewModel @Inject constructor(
         folderRepository.observeAll(),
         folderFilter,
         viewState,
-    ) { places, query, folders, filter, (selectedPlaceId, currentLocation, folderPickerForPlaceId, showCreateFolder, folderAssign) ->
+    ) { places, query, folders, filter, (selectedPlaceId, currentLocation, folderPickerForPlaceId, showCreateFolder) ->
         val folderFiltered = when (filter) {
             FolderFilter.All -> places
             FolderFilter.Unclassified -> places.filter { it.folderId == null }
@@ -146,7 +121,8 @@ class HomeViewModel @Inject constructor(
         val visiblePlaces = if (trimmedQuery.isEmpty()) {
             folderFiltered
         } else {
-            folderFiltered.filter { place ->
+            // 검색은 보고 있던 폴더와 상관없이 저장한 가게 전체에서 찾는다.
+            places.filter { place ->
                 place.name.orEmpty().contains(trimmedQuery, ignoreCase = true) ||
                     place.category.orEmpty().contains(trimmedQuery, ignoreCase = true) ||
                     place.address.orEmpty().contains(trimmedQuery, ignoreCase = true)
@@ -174,8 +150,7 @@ class HomeViewModel @Inject constructor(
             currentLocation = currentLocation,
             folderPickerForPlaceId = folderPickerForPlaceId,
             showCreateFolderSheet = showCreateFolder,
-            folderAssignForPlaceId = folderAssign.placeId,
-            folderAssignSelectedFolderId = folderAssign.selectedFolderId,
+            placeCounts = places.groupingBy { it.folderId }.eachCount(),
             hasNoSavedPlaces = places.isEmpty(),
         )
     }.stateIn(
@@ -192,8 +167,8 @@ class HomeViewModel @Inject constructor(
         selectedPlaceId.value = placeId
     }
 
-    /** 위젯에서 탭한 장소 열기 — 필터·검색에 가려 상세가 안 열리는 일이 없도록 둘 다 풀고 선택한다. */
-    fun openPlaceFromWidget(placeId: String) {
+    /** 장소 상세 열기 — 필터·검색에 가려 상세가 안 열리는 일이 없도록 둘 다 풀고 선택한다. */
+    fun showPlace(placeId: String) {
         searchQuery.value = ""
         folderFilter.value = FolderFilter.All
         selectedPlaceId.value = placeId
@@ -238,12 +213,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { placeRepository.assignFolder(placeId, folderId) }
     }
 
-    fun onCreateFolder(name: String) {
+    fun onCreateFolder(name: String, color: Int) {
         if (name.isBlank()) return
         val placeId = folderPickerForPlaceId.value ?: return
         folderPickerForPlaceId.value = null
         viewModelScope.launch {
-            val folder = folderRepository.findOrCreateByName(name)
+            val folder = folderRepository.create(name, color)
             placeRepository.assignFolder(placeId, folder.id)
         }
     }
@@ -256,10 +231,10 @@ class HomeViewModel @Inject constructor(
         showCreateFolderSheet.value = false
     }
 
-    fun onCreateFolderWithAppearance(name: String, color: Int, iconKey: String) {
+    fun onCreateEmptyFolder(name: String, color: Int) {
         if (name.isBlank()) return
         viewModelScope.launch {
-            folderRepository.createWithAppearance(name, color, iconKey)
+            folderRepository.create(name, color)
             showCreateFolderSheet.value = false
         }
     }
@@ -271,66 +246,26 @@ class HomeViewModel @Inject constructor(
             if (filter is FolderFilter.ByFolder && filter.folderId == folderId) {
                 folderFilter.value = FolderFilter.All
             }
-            if (folderAssignSelectedFolderId.value == folderId) {
-                folderAssignSelectedFolderId.value = null
-            }
         }
     }
 
-    /** 상세화면 헤더의 마커 버튼 — 현재 배정된 폴더를 미리 체크한 채로 변경 시트를 연다. */
-    fun onOpenFolderAssign(placeId: String) {
-        val currentFolderId = uiState.value.places.firstOrNull { it.id == placeId }?.folderId
-        folderAssignForPlaceId.value = placeId
-        folderAssignSelectedFolderId.value = currentFolderId
+    fun onSaveMemo(placeId: String, memo: String) {
+        viewModelScope.launch { placeRepository.updateMemo(placeId, memo) }
     }
 
-    /** 체크박스 토글 — 이미 체크된 폴더를 다시 누르면 전부 해제된다(장소당 폴더는 하나뿐이라 단일 선택). */
-    fun onToggleFolderAssignSelection(folderId: String) {
-        folderAssignSelectedFolderId.value =
-            if (folderAssignSelectedFolderId.value == folderId) null else folderId
-    }
-
-    /** 아무 폴더도 체크 안 된 채로 저장하면 배정을 지우는 것과 같다(저장삭제). */
-    fun onSaveFolderAssign() {
-        val placeId = folderAssignForPlaceId.value ?: return
-        val newFolderId = folderAssignSelectedFolderId.value
-        val originalFolderId = uiState.value.places.firstOrNull { it.id == placeId }?.folderId
+    fun onDeletePlace(placeId: String) {
         viewModelScope.launch {
-            if (newFolderId == null && originalFolderId == null) {
-                // 이미 미분류였던 장소를 체크 없이 저장하면 더 지울 폴더가 없다 — 장소 자체를 지운다.
-                placeRepository.delete(placeId)
-                if (selectedPlaceId.value == placeId) selectedPlaceId.value = null
-            } else {
-                placeRepository.assignFolder(placeId, newFolderId)
-            }
+            placeRepository.delete(placeId)
+            if (selectedPlaceId.value == placeId) selectedPlaceId.value = null
+            _toastMessages.trySend("장소를 삭제했어요")
         }
-        folderAssignForPlaceId.value = null
     }
 
-    fun onDismissFolderAssign() {
-        folderAssignForPlaceId.value = null
-    }
-
-    fun onOpenAddPlaceSheet() {
-        showAddPlaceSheet.value = true
-    }
-
-    fun onDismissAddPlaceSheet() {
-        showAddPlaceSheet.value = false
-        addPlaceQuery.value = ""
-        addPlaceResults.value = emptyList()
-        addPlaceError.value = null
-    }
-
-    fun onAddPlaceQueryChange(query: String) {
-        addPlaceQuery.value = query
-    }
-
-    /** 게시물 없이 검색 결과를 바로 장소로 저장한다 — 같은 카카오 장소가 이미 있으면 새로 만들지 않고 재사용한다. */
-    fun onAddPlaceCandidateSelected(candidate: PlaceCandidate) {
+    /** 게시물 없이 검색 결과를 바로 저장하고 상세를 연다 — 폴더·메모를 이어서 정할 수 있게. */
+    fun onSaveNewPlace(candidate: PlaceCandidate) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            placeRepository.save(
+            val placeId = placeRepository.save(
                 PlaceEntity(
                     id = UUID.randomUUID().toString(),
                     name = candidate.name,
@@ -346,23 +281,21 @@ class HomeViewModel @Inject constructor(
                     folderId = null,
                 )
             )
-            onDismissAddPlaceSheet()
-            _toastMessages.trySend("${candidate.name} 저장됨")
+            showPlace(placeId)
+            _toastMessages.trySend("${candidate.name} 저장했어요")
         }
     }
-}
 
-private data class FolderAssignState(
-    val placeId: String?,
-    val selectedFolderId: String?,
-)
+    private companion object {
+        const val SEARCH_DEBOUNCE_MILLIS = 400L
+    }
+}
 
 private data class ViewState(
     val selectedPlaceId: String?,
     val currentLocation: GeoPoint?,
     val folderPickerForPlaceId: String?,
     val showCreateFolderSheet: Boolean,
-    val folderAssign: FolderAssignState,
 )
 
 private fun PlaceEntity.toHomePlace(thumbnailUrl: String?, folder: FolderEntity?) = HomePlace(
@@ -375,14 +308,13 @@ private fun PlaceEntity.toHomePlace(thumbnailUrl: String?, folder: FolderEntity?
     thumbnailUrl = thumbnailUrl,
     folderId = folderId,
     folderName = folder?.name,
-    folderColor = folder?.color ?: FolderVisuals.DEFAULT_COLOR,
-    folderIcon = folder?.iconKey ?: FolderVisuals.DEFAULT_ICON,
+    folderColor = folder?.color ?: FolderVisuals.UNCLASSIFIED_COLOR,
     memo = memo.orEmpty(),
 )
 
 private fun SavedPostEntity.toHomePlacePost() = HomePlacePost(
     id = id,
-    label = instagramUrl,
+    url = instagramUrl,
     savedAt = RelativeTimeFormatter.format(createdAt) + " 저장",
     thumbnailUrl = thumbnailUrl,
 )

@@ -40,7 +40,7 @@ class InboxReminderNotifierImpl @Inject constructor(
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_map_pin_highlighted)
             .setContentTitle("정리할 게시물이 ${count}개 있어요")
-            .setContentText("인박스에서 가게를 확정해보세요")
+            .setContentText("정리함에서 가게를 골라주세요")
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .build()
@@ -48,7 +48,7 @@ class InboxReminderNotifierImpl @Inject constructor(
     }
 
     private fun ensureChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "인박스 정리 알림", NotificationManager.IMPORTANCE_DEFAULT)
+        val channel = NotificationChannel(CHANNEL_ID, "정리함 알림", NotificationManager.IMPORTANCE_DEFAULT)
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 }

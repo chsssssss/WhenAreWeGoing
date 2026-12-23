@@ -23,11 +23,8 @@ object Events {
     /** 온보딩 화면이 뜸. [Param.SOURCE] = [OnboardingEntry]. */
     const val ONBOARDING_VIEWED = "onboarding_viewed"
 
-    /** 온보딩 마지막 장에서 "시작하기". [Param.SOURCE] = [OnboardingEntry], [Param.STEP] = 본 장 수. */
+    /** 온보딩에서 "시작하기". [Param.SOURCE] = [OnboardingEntry], [Param.STEP] = 본 장 수(한 장으로 줄인 뒤로는 항상 1). */
     const val ONBOARDING_COMPLETED = "onboarding_completed"
-
-    /** 온보딩을 "건너뛰기"로 끝냄. [Param.SOURCE] = [OnboardingEntry], [Param.STEP] = 건너뛴 장(1부터). */
-    const val ONBOARDING_SKIPPED = "onboarding_skipped"
 
     /** 온보딩을 끝낸 뒤 처음으로 공유 저장에 성공함 — 기기당 한 번만. */
     const val FIRST_SHARE_AFTER_ONBOARDING = "first_share_after_onboarding"

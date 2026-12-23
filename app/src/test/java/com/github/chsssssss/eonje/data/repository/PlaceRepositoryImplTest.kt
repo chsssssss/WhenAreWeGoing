@@ -55,6 +55,18 @@ class PlaceRepositoryImplTest {
         assertEquals(2, placeDao.insertedCount)
     }
 
+    @Test
+    fun `updateMemo trims text and clears blank memo`() = runBlocking {
+        val repository = PlaceRepositoryImpl(FakePlaceDao(), FakePostPlaceCrossRefDao(), placesChangedNotifier = {})
+        val id = repository.save(place(kakaoPlaceId = "kakao-1111", name = "가게 A"))
+
+        repository.updateMemo(id, "  창가 자리 추천 \n")
+        assertEquals("창가 자리 추천", repository.findById(id)?.memo)
+
+        repository.updateMemo(id, "   ")
+        assertEquals(null, repository.findById(id)?.memo)
+    }
+
     private fun place(kakaoPlaceId: String?, name: String) = PlaceEntity(
         id = "generated-$name",
         name = name,
@@ -96,6 +108,10 @@ class PlaceRepositoryImplTest {
 
         override suspend fun clearFolder(folderId: String) {
             places.replaceAll { _, place -> if (place.folderId == folderId) place.copy(folderId = null) else place }
+        }
+
+        override suspend fun updateMemo(placeId: String, memo: String?) {
+            places[placeId]?.let { places[placeId] = it.copy(memo = memo) }
         }
 
         override suspend fun delete(id: String) {

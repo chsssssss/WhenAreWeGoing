@@ -17,27 +17,19 @@ class FolderRepositoryImpl @Inject constructor(
 
     override fun observeAll(): Flow<List<FolderEntity>> = folderDao.observeAll()
 
-    override suspend fun findOrCreateByName(name: String): FolderEntity {
-        val trimmed = name.trim()
-        folderDao.findByName(trimmed)?.let { return it }
-        val folder = FolderEntity(id = UUID.randomUUID().toString(), name = trimmed, createdAt = System.currentTimeMillis())
-        folderDao.insert(folder)
-        return folder
-    }
-
-    override suspend fun createWithAppearance(name: String, color: Int, iconKey: String): FolderEntity {
+    override suspend fun create(name: String, color: Int): FolderEntity {
         val trimmed = name.trim()
         val existing = folderDao.findByName(trimmed)
         if (existing != null) {
-            folderDao.updateAppearance(existing.id, color, iconKey)
-            return existing.copy(color = color, iconKey = iconKey)
+            folderDao.updateColor(existing.id, color)
+            placesChangedNotifier.notifyPlacesChanged()
+            return existing.copy(color = color)
         }
         val folder = FolderEntity(
             id = UUID.randomUUID().toString(),
             name = trimmed,
             createdAt = System.currentTimeMillis(),
             color = color,
-            iconKey = iconKey,
         )
         folderDao.insert(folder)
         return folder

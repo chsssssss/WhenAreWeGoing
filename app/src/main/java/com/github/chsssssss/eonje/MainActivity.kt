@@ -3,10 +3,12 @@ package com.github.chsssssss.eonje
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -79,6 +82,11 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+            // 앱 테마 설정이 시스템과 다를 수 있어서, 상태바·내비게이션 바 아이콘 색을 앱 테마에 맞춘다.
+            LaunchedEffect(darkTheme) {
+                val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             EonjeTheme(darkTheme = darkTheme) {
                 EonjeApp(shellViewModel)
@@ -159,14 +167,14 @@ private fun EonjeApp(shellViewModel: AppShellViewModel = hiltViewModel()) {
             startDestination = startDestination,
             widgetPlaceRequest = widgetPlaceRequest,
             onWidgetPlaceRequestHandled = shellViewModel::onWidgetPlaceRequestHandled,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         )
     }
 }
 
 /**
  * POST_NOTIFICATIONS는 API 33+에서 런타임 권한이라 요청하지 않으면 기본값이 거부다.
- * 거부돼도 알림만 안 뜰 뿐 앱은 정상 동작한다 — 공유 저장, 인박스 정리 등 핵심 흐름과 무관.
+ * 거부돼도 알림만 안 뜰 뿐 앱은 정상 동작한다 — 공유 저장, 게시물 정리 등 핵심 흐름과 무관.
  */
 @Composable
 private fun NotificationPermissionRequester() {

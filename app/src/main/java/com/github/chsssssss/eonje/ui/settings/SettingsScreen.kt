@@ -1,33 +1,36 @@
 package com.github.chsssssss.eonje.ui.settings
 
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -72,62 +75,45 @@ private fun SettingsContent(
             .fillMaxSize()
             .background(EonjeColors.background)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
+            .padding(horizontal = 20.dp, vertical = 24.dp),
     ) {
         Text("설정", style = Typography.headlineMedium, color = EonjeColors.textPrimary)
 
-        SettingsSection(title = "화면") {
-            ThemeModeSelector(themeMode = themeMode, onThemeModeSelected = onThemeModeSelected)
-        }
+        Text(
+            "화면 테마",
+            style = Typography.bodyLarge,
+            color = EonjeColors.textPrimary,
+            modifier = Modifier.padding(top = 28.dp, bottom = 12.dp),
+        )
+        ThemeModeSelector(themeMode = themeMode, onThemeModeSelected = onThemeModeSelected)
 
-        SettingsSection(title = "정보") {
-            SettingsCard {
-                SettingsLinkRow(
-                    label = "사용법",
-                    icon = Icons.Filled.ChevronRight,
-                    onClick = onOpenGuide,
-                )
-                SettingsLinkRow(
-                    label = "개인정보처리방침",
-                    onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, PRIVACY_POLICY_URL.toUri()))
-                    },
-                )
-                SettingsLinkRow(
-                    label = "문의하기",
-                    icon = Icons.Filled.Email,
-                    onClick = {
-                        val intent = Intent(Intent.ACTION_SENDTO, "mailto:".toUri()).apply {
+        Column(modifier = Modifier.padding(top = 20.dp)) {
+            SettingsLinkRow(label = "사용법", onClick = onOpenGuide)
+            SettingsLinkRow(
+                label = "개인정보처리방침",
+                onClick = { context.openExternal(Intent(Intent.ACTION_VIEW, PRIVACY_POLICY_URL.toUri())) },
+            )
+            SettingsLinkRow(
+                label = "문의하기",
+                onClick = {
+                    context.openExternal(
+                        Intent(Intent.ACTION_SENDTO, "mailto:".toUri()).apply {
                             putExtra(Intent.EXTRA_EMAIL, arrayOf(CONTACT_EMAIL))
                             putExtra(Intent.EXTRA_SUBJECT, "[언제가지] 문의")
                         }
-                        context.startActivity(intent)
-                    },
-                )
-                SettingsInfoRow(label = "버전 정보", value = BuildConfig.VERSION_NAME)
+                    )
+                },
+            )
+            SettingsRow(label = "버전") {
+                Text(BuildConfig.VERSION_NAME, style = Typography.bodyMedium, color = EonjeColors.textMuted)
             }
         }
     }
 }
 
-@Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text = title, style = Typography.labelLarge, color = EonjeColors.textMuted)
-        content()
-    }
-}
-
-@Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(EonjeColors.surface),
-        content = content,
-    )
+private fun Context.openExternal(intent: Intent) {
+    runCatching { startActivity(intent) }
+        .onFailure { Toast.makeText(this, "열 수 있는 앱이 없어요", Toast.LENGTH_SHORT).show() }
 }
 
 @Composable
@@ -143,7 +129,7 @@ private fun ThemeModeSelector(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(EonjeColors.surfaceVariant)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -170,57 +156,46 @@ private fun ThemeOptionChip(
     Row(
         modifier = modifier
             .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(if (selected) EonjeColors.accent else Color.Transparent)
-            .clickable(onClick = onClick),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = Typography.labelMedium,
             color = if (selected) EonjeColors.onAccent else EonjeColors.textSecondary,
-            modifier = Modifier.padding(vertical = 10.dp),
         )
     }
 }
 
 @Composable
-private fun SettingsLinkRow(
-    label: String,
-    onClick: () -> Unit,
-    icon: ImageVector = Icons.AutoMirrored.Filled.OpenInNew,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(text = label, style = Typography.bodyLarge, color = EonjeColors.textPrimary)
+private fun SettingsLinkRow(label: String, onClick: () -> Unit) {
+    SettingsRow(label = label, modifier = Modifier.clickable(role = Role.Button, onClick = onClick)) {
         Icon(
-            imageVector = icon,
+            Icons.Filled.ChevronRight,
             contentDescription = null,
             tint = EonjeColors.iconMuted,
-            modifier = Modifier.height(20.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
 
 @Composable
-private fun SettingsInfoRow(label: String, value: String) {
+private fun SettingsRow(label: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+        modifier = modifier.fillMaxWidth().height(56.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = Typography.bodyLarge, color = EonjeColors.textPrimary)
-        Text(text = value, style = Typography.bodyLarge, color = EonjeColors.textMuted)
+        Text(label, style = Typography.bodyLarge, color = EonjeColors.textPrimary)
+        trailing()
     }
+    HorizontalDivider(color = EonjeColors.border)
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF121316)
+@Preview(showBackground = true)
 @Composable
 private fun SettingsScreenPreview() {
     EonjeTheme {

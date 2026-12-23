@@ -8,60 +8,43 @@ data class EonjePalette(
     val background: Color,
     val surface: Color,
     val surfaceVariant: Color,
-    val mapBackground: Color,
     val border: Color,
     val accent: Color,
     val onAccent: Color,
     val textPrimary: Color,
     val textSecondary: Color,
-    val textTertiary: Color,
     val textMuted: Color,
     val iconMuted: Color,
-    val success: Color,
-    val warning: Color,
     val danger: Color,
-    val progressTrack: Color,
-    val navBackground: Color,
 )
 
+/** 흑백 팔레트 — 화면 바탕과 버튼은 무채색만 쓰고, 색은 폴더 표시와 게시물 사진에만 남긴다. */
 val EonjeDarkPalette = EonjePalette(
-    background = Color(0xFF121316),
-    surface = Color(0xFF1B1D21),
-    surfaceVariant = Color(0xFF22252A),
-    mapBackground = Color(0xFF15171B),
-    border = Color(0xFF33363C),
-    accent = Color(0xFFF2A65A),
-    onAccent = Color(0xFF22160A),
-    textPrimary = Color(0xFFE6E7EA),
-    textSecondary = Color(0xFFC7CBD1),
-    textTertiary = Color(0xFF9BA0A8),
-    textMuted = Color(0xFF7C828B),
-    iconMuted = Color(0xFF4E535A),
-    success = Color(0xFF8FBF9F),
-    warning = Color(0xFFD9A03C),
-    danger = Color(0xFFD9615A),
-    progressTrack = Color(0xFF2A2D33),
-    navBackground = Color(0xFF181A1E),
+    background = Color(0xFF121212),
+    surface = Color(0xFF1A1A1A),
+    surfaceVariant = Color(0xFF262626),
+    border = Color(0xFF333333),
+    accent = Color(0xFFF5F5F5),
+    onAccent = Color(0xFF111111),
+    textPrimary = Color(0xFFF5F5F5),
+    textSecondary = Color(0xFFC4C4C4),
+    textMuted = Color(0xFFA0A0A0),
+    iconMuted = Color(0xFF8A8A8A),
+    danger = Color(0xFFFF8A80),
 )
 
 val EonjeLightPalette = EonjePalette(
-    background = Color(0xFFFAF8F5),
+    background = Color(0xFFFFFFFF),
     surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFF0ECE5),
-    mapBackground = Color(0xFFF3F0EA),
-    border = Color(0xFFE1DCD3),
-    accent = Color(0xFFC97A32),
+    surfaceVariant = Color(0xFFF5F5F5),
+    border = Color(0xFFE8E8E8),
+    accent = Color(0xFF111111),
     onAccent = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFF201F1D),
-    textSecondary = Color(0xFF433F3A),
-    textTertiary = Color(0xFF6B655D),
-    textMuted = Color(0xFF867F76),
-    iconMuted = Color(0xFFB8B0A4),
-    success = Color(0xFF3D8A57),
-    warning = Color(0xFFA9701D),
-    danger = Color(0xFFC13E33),
-    progressTrack = Color(0xFFE7E1D7),
-    navBackground = Color(0xFFFFFFFF),
+    textPrimary = Color(0xFF111111),
+    textSecondary = Color(0xFF4D4D4D),
+    textMuted = Color(0xFF6B6B6B),
+    iconMuted = Color(0xFF8A8A8A),
+    danger = Color(0xFFC62828),
 )
 
 val LocalEonjePalette = staticCompositionLocalOf { EonjeDarkPalette }
@@ -74,7 +57,6 @@ object EonjeColors {
     val background: Color @Composable get() = LocalEonjePalette.current.background
     val surface: Color @Composable get() = LocalEonjePalette.current.surface
     val surfaceVariant: Color @Composable get() = LocalEonjePalette.current.surfaceVariant
-    val mapBackground: Color @Composable get() = LocalEonjePalette.current.mapBackground
     val border: Color @Composable get() = LocalEonjePalette.current.border
 
     val accent: Color @Composable get() = LocalEonjePalette.current.accent
@@ -82,14 +64,8 @@ object EonjeColors {
 
     val textPrimary: Color @Composable get() = LocalEonjePalette.current.textPrimary
     val textSecondary: Color @Composable get() = LocalEonjePalette.current.textSecondary
-    val textTertiary: Color @Composable get() = LocalEonjePalette.current.textTertiary
     val textMuted: Color @Composable get() = LocalEonjePalette.current.textMuted
     val iconMuted: Color @Composable get() = LocalEonjePalette.current.iconMuted
 
-    val success: Color @Composable get() = LocalEonjePalette.current.success
-    val warning: Color @Composable get() = LocalEonjePalette.current.warning
     val danger: Color @Composable get() = LocalEonjePalette.current.danger
-    val progressTrack: Color @Composable get() = LocalEonjePalette.current.progressTrack
-
-    val navBackground: Color @Composable get() = LocalEonjePalette.current.navBackground
 }

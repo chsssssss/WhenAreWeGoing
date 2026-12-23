@@ -50,6 +50,8 @@ class MatchPostUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(postId: String): MatchPostResult {
         val post = savedPostRepository.findById(postId) ?: return MatchPostResult.Done
+        // 기다리는 사이 사용자가 직접 확정했으면 덮어쓰지 않는다.
+        if (post.status == ResolveStatus.RESOLVED) return MatchPostResult.Done
 
         // 이전 시도에서 캡션을 이미 받아뒀으면(파싱·카카오 검색 단계에서 재시도 중) Apify를 다시 부르지 않는다 —
         // 호출할 때마다 크레딧이 들고, 받아온 내용도 그대로다. 빈 캡션은 저장 전에 UNRESOLVED로 끝나므로
@@ -180,7 +182,7 @@ class MatchPostUseCase @Inject constructor(
         val regionKeyword = region.substringBefore(' ')
         return kakaoLocalRepository.searchPlaces(place.name)
             .map { candidates ->
-                SearchOutcome(candidates.filter { it.address.contains(regionKeyword) }, isLoose = true)
+                SearchOutcome(candidates.filter { it.isIn(regionKeyword) }, isLoose = true)
             }
     }
 
