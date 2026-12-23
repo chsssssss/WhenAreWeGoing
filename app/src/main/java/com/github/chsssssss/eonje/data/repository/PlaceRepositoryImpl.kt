@@ -22,7 +22,15 @@ class PlaceRepositoryImpl @Inject constructor(
 
     override suspend fun save(place: PlaceEntity): String {
         val existing = place.kakaoPlaceId?.let { placeDao.findByKakaoPlaceId(it) }
-        if (existing != null) return existing.id
+        if (existing != null) {
+            // 카카오 상호가 이름으로 남아 있던 예전 장소라면 이번에 얻은 이름으로 바꾼다.
+            val name = place.name
+            val searchQuery = place.searchQuery
+            if (existing.searchQuery == null && name != null && searchQuery != null) {
+                updateName(existing.id, name, place.region, searchQuery)
+            }
+            return existing.id
+        }
         placeDao.insert(place)
         placesChangedNotifier.notifyPlacesChanged()
         return place.id
@@ -49,6 +57,11 @@ class PlaceRepositoryImpl @Inject constructor(
 
     override suspend fun updateMemo(placeId: String, memo: String) {
         placeDao.updateMemo(placeId, memo.trim().ifEmpty { null })
+    }
+
+    override suspend fun updateName(placeId: String, name: String, region: String?, searchQuery: String) {
+        placeDao.updateName(placeId, name, region, searchQuery)
+        placesChangedNotifier.notifyPlacesChanged()
     }
 
     override suspend fun delete(placeId: String) {

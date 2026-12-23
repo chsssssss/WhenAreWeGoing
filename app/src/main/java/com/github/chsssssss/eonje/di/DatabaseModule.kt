@@ -3,8 +3,9 @@ package com.github.chsssssss.eonje.di
 import android.content.Context
 import androidx.room.Room
 import com.github.chsssssss.eonje.data.local.EonjeDatabase
-import com.github.chsssssss.eonje.data.local.ExtractedCandidateDao
+import com.github.chsssssss.eonje.data.local.ExtractedPlaceDao
 import com.github.chsssssss.eonje.data.local.FolderDao
+import com.github.chsssssss.eonje.data.local.MIGRATION_9_10
 import com.github.chsssssss.eonje.data.local.PlaceDao
 import com.github.chsssssss.eonje.data.local.PostPlaceCrossRefDao
 import com.github.chsssssss.eonje.data.local.SavedPostDao
@@ -25,6 +26,7 @@ object DatabaseModule {
         // 쓰지 않는다 — 스키마를 바꿀 땐 version을 올리고 Migration(또는 AutoMigration)을 반드시 함께 추가할 것.
         // 빠뜨리면 데이터를 조용히 지우는 대신 앱 시작 시 IllegalStateException으로 바로 드러난다.
         Room.databaseBuilder(context, EonjeDatabase::class.java, "eonje.db")
+            .addMigrations(MIGRATION_9_10)
             .build()
 
     @Provides
@@ -38,8 +40,8 @@ object DatabaseModule {
         database.postPlaceCrossRefDao()
 
     @Provides
-    fun provideExtractedCandidateDao(database: EonjeDatabase): ExtractedCandidateDao =
-        database.extractedCandidateDao()
+    fun provideExtractedPlaceDao(database: EonjeDatabase): ExtractedPlaceDao =
+        database.extractedPlaceDao()
 
     @Provides
     fun provideFolderDao(database: EonjeDatabase): FolderDao = database.folderDao()

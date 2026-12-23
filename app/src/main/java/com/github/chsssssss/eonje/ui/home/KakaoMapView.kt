@@ -63,6 +63,9 @@ fun KakaoMapView(
     var kakaoMap by remember { mutableStateOf<KakaoMap?>(null) }
     // 위치를 처음 잡았을 때 한 번만 그쪽으로 옮긴다 — 이후 사용자가 지도를 움직인 걸 되돌리지 않도록.
     var didCenterOnLocation by remember { mutableStateOf(false) }
+    // 장소의 좌표는 앱을 연 뒤 차례로 채워지므로, 처음 하나를 비춘 뒤엔 핀이 늘어날 때마다 지도를 옮기지 않는다.
+    var didCenterOnPlace by remember { mutableStateOf(false) }
+    var lastFocus by remember { mutableStateOf<Triple<String?, LatLng, Int>?>(null) }
 
     val mapView = remember {
         MapView(context).apply {
@@ -171,17 +174,22 @@ fun KakaoMapView(
         }
 
         val focus = focusLatLng
+        val focusKey = focus?.let { Triple(highlightedId, it, bottomPaddingPx) }
+        val isNewFocus = focusKey != lastFocus
+        lastFocus = focusKey
         when {
-            // 선택된 마커가 있으면 항상 그쪽이 우선.
-            focus != null -> map.moveCamera(CameraUpdateFactory.newCenterPosition(focus))
+            // 선택된 마커가 있으면 항상 그쪽이 우선. 다른 핀이 늘어나는 동안엔 사용자가 옮긴 지도를 되돌리지 않는다.
+            focus != null -> if (isNewFocus) map.moveCamera(CameraUpdateFactory.newCenterPosition(focus))
             // 지도를 처음 열 때는 현재 위치를 중심으로.
             !didCenterOnLocation && myLatLng != null -> {
                 map.moveCamera(CameraUpdateFactory.newCenterPosition(myLatLng))
                 didCenterOnLocation = true
             }
             // 위치를 못 받았으면(권한 거부 등) 저장된 장소라도 보이게 한다.
-            !didCenterOnLocation -> places.firstNotNullOfOrNull { it.toLatLngOrNull() }
-                ?.let { map.moveCamera(CameraUpdateFactory.newCenterPosition(it)) }
+            !didCenterOnLocation && !didCenterOnPlace -> places.firstNotNullOfOrNull { it.toLatLngOrNull() }?.let {
+                map.moveCamera(CameraUpdateFactory.newCenterPosition(it))
+                didCenterOnPlace = true
+            }
         }
     }
 

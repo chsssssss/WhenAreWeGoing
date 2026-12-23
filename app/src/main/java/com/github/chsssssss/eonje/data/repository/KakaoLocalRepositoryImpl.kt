@@ -22,7 +22,7 @@ class KakaoLocalRepositoryImpl @Inject constructor(
                 authorization = "KakaoAK $apiKey",
                 query = query,
             )
-            Result.success(response.documents.map { it.toPlaceCandidate() })
+            Result.success(response.documents.map { it.toPlaceCandidate(query) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -30,7 +30,7 @@ class KakaoLocalRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun KakaoPlaceDocument.toPlaceCandidate() = PlaceCandidate(
+    private fun KakaoPlaceDocument.toPlaceCandidate(query: String) = PlaceCandidate(
         kakaoPlaceId = id,
         name = placeName,
         address = roadAddressName?.takeIf { it.isNotBlank() } ?: addressName,
@@ -38,5 +38,6 @@ class KakaoLocalRepositoryImpl @Inject constructor(
         latitude = y.toDouble(),
         longitude = x.toDouble(),
         lotAddress = addressName,
+        query = query,
     )
 }

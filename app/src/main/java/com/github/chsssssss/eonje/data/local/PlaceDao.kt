@@ -32,6 +32,9 @@ interface PlaceDao {
     @Query("UPDATE places SET memo = :memo WHERE id = :placeId")
     suspend fun updateMemo(placeId: String, memo: String?)
 
+    @Query("UPDATE places SET name = :name, region = :region, searchQuery = :searchQuery WHERE id = :placeId")
+    suspend fun updateName(placeId: String, name: String, region: String?, searchQuery: String)
+
     @Query("DELETE FROM places WHERE id = :id")
     suspend fun delete(id: String)
 }

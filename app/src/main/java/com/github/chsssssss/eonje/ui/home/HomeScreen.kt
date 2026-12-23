@@ -106,7 +106,10 @@ fun HomeScreen(
     }
     val context = LocalContext.current
     LocationPermissionRequester(onResult = viewModel::refreshCurrentLocation)
-    OnResumeEffect(onResume = viewModel::refreshCurrentLocation)
+    OnResumeEffect(onResume = {
+        viewModel.refreshCurrentLocation()
+        viewModel.refreshPlaceLocations()
+    })
     val locationNotice by viewModel.locationNotice.collectAsState()
 
     LaunchedEffect(Unit) {

@@ -357,7 +357,12 @@ private fun GroupItem(
                         color = EonjeColors.textPrimary,
                     )
                     Text(
-                        group.selected?.address ?: "검색 결과가 없어요",
+                        when {
+                            group.selected != null -> group.selected.address
+                            group.isSearching -> "찾고 있어요"
+                            group.hasSearchError -> "검색하지 못했어요. 인터넷 연결을 확인해주세요"
+                            else -> "검색 결과가 없어요"
+                        },
                         style = Typography.bodySmall,
                         color = EonjeColors.textMuted,
                     )
@@ -444,7 +449,7 @@ private fun SaveBar(uiState: ResolveUiState, onOpenFolderPicker: () -> Unit, onC
             text = when {
                 uiState.isSaving -> "저장하고 있어요"
                 places.isEmpty() -> "가게를 골라주세요"
-                places.size == 1 -> "${places.first().name} 저장"
+                places.size == 1 -> "${places.first().candidate.name} 저장"
                 else -> "${places.size}곳 저장"
             },
             enabled = places.isNotEmpty() && !uiState.isSaving,

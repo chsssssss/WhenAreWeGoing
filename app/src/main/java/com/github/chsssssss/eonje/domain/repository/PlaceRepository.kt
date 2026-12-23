@@ -21,6 +21,9 @@ interface PlaceRepository {
     /** 빈 메모는 null로 저장한다. */
     suspend fun updateMemo(placeId: String, memo: String)
 
+    /** 장소의 이름과, 카카오에서 그 장소를 다시 찾을 검색어를 바꾼다. */
+    suspend fun updateName(placeId: String, name: String, region: String?, searchQuery: String)
+
     /** 장소를 지우고, 게시물과의 연결 정보도 함께 지운다. 게시물 자체는 남는다. */
     suspend fun delete(placeId: String)
 }

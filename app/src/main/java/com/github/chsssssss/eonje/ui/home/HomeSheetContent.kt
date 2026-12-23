@@ -347,8 +347,15 @@ private fun PlaceRow(place: HomePlace, onClick: () -> Unit) {
     }
 }
 
-private fun HomePlace.metaLine(): String =
-    listOf(category.substringAfterLast(">").trim(), address).filter { it.isNotBlank() }.joinToString(" · ")
+private fun HomePlace.metaLine(): String {
+    val notice = when (locationStatus) {
+        LocationStatus.FOUND -> ""
+        LocationStatus.LOADING -> "위치를 찾고 있어요"
+        LocationStatus.NOT_FOUND -> "카카오맵에서 위치를 찾지 못했어요"
+        LocationStatus.FAILED -> "인터넷에 연결되면 위치가 보여요"
+    }
+    return listOf(category.substringAfterLast(">").trim(), address, notice).filter { it.isNotBlank() }.joinToString(" · ")
+}
 
 /** 저장한 가게를 먼저, 그 아래에 카카오에서 찾은 새 가게를 보여준다. 새 가게를 누르면 바로 저장된다. */
 @Composable
@@ -496,7 +503,22 @@ internal fun PlaceDetailSheetContent(
                 modifier = Modifier.padding(top = 18.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PrimaryButton(text = "길찾기", onClick = { context.openDirections(place) }, modifier = Modifier.weight(1f))
+                // 좌표를 못 찾아도 장소 ID로 카카오맵의 가게 페이지는 열 수 있다.
+                val canOpenPlacePage = place.locationStatus == LocationStatus.NOT_FOUND || place.locationStatus == LocationStatus.FAILED
+                if (canOpenPlacePage && place.kakaoPlaceId != null) {
+                    PrimaryButton(
+                        text = "카카오맵에서 보기",
+                        onClick = { context.openUrl("https://place.map.kakao.com/${place.kakaoPlaceId}") },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    PrimaryButton(
+                        text = "길찾기",
+                        onClick = { context.openDirections(place) },
+                        enabled = place.locationStatus != LocationStatus.LOADING,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 posts.firstOrNull()?.let { post ->
                     SecondaryButton(
                         text = "원본 게시물",
