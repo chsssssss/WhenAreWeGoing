@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.github.chsssssss.eonje.data.local.SavedPostEntity
+import com.github.chsssssss.eonje.data.local.isCapture
 import com.github.chsssssss.eonje.data.worker.CaptionParsingWorker
 import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.model.UnresolvedReason
@@ -120,5 +121,6 @@ class InboxViewModel @Inject constructor(
         extractedCount = extractedCount,
         isNetworkError = unresolvedReason == UnresolvedReason.NETWORK_ERROR,
         thumbnailUrl = thumbnailUrl,
+        isCapture = isCapture,
     )
 }

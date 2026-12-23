@@ -7,17 +7,24 @@ import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import javax.inject.Inject
 
+/** 공유받은 게시물을 자동 매칭(F2)에 넘기는 창구. */
+interface MatchQueue {
+    fun schedule(postId: String)
+
+    /** 못 찾고 끝난 게시물을 처음 공유했을 때처럼 다시 찾는다. */
+    suspend fun retry(postId: String)
+}
+
 /** 게시물별 자동 매칭(F2) 작업을 예약·재시도·취소한다. 같은 게시물의 작업이 동시에 둘 이상 돌지 않는다. */
 class PostMatchScheduler @Inject constructor(
     private val repository: SavedPostRepository,
     private val workManager: WorkManager,
-) {
-    fun schedule(postId: String) {
+) : MatchQueue {
+    override fun schedule(postId: String) {
         workManager.enqueueUniqueWork(uniqueName(postId), ExistingWorkPolicy.KEEP, CaptionParsingWorker.request(postId))
     }
 
-    /** 못 찾고 끝난 게시물을 처음 공유했을 때처럼 다시 찾는다. */
-    suspend fun retry(postId: String) {
+    override suspend fun retry(postId: String) {
         repository.updateStatus(postId, ResolveStatus.PENDING, unresolvedReason = null)
         schedule(postId)
     }

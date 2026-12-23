@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +87,11 @@ private fun OnboardingContent(onComplete: () -> Unit, modifier: Modifier = Modif
                     icon = Icons.Outlined.Map,
                     title = "가게를 찾아 지도에 저장해요",
                     body = "못 찾은 게시물은 정리함에 모아둘게요",
+                )
+                GuideStep(
+                    icon = Icons.Outlined.Screenshot,
+                    title = "비공개 게시물은 캡처해서 공유해요",
+                    body = "가게 이름이 보이게 찍어주세요. 이미지는 Google AI가 읽어요",
                 )
             }
         }

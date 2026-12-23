@@ -29,4 +29,5 @@ data class InboxItem(
     val extractedCount: Int = 0,
     val isNetworkError: Boolean = false,
     val thumbnailUrl: String? = null,
+    val isCapture: Boolean = false,
 )

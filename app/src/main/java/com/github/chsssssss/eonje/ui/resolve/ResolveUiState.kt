@@ -31,6 +31,9 @@ data class ResolveUiState(
     val postId: String = "",
     val instagramUrl: String = "",
     val thumbnailUrl: String? = null,
+    /** 링크가 없는 캡처 게시물 — 원본 대신 저장해둔 이미지를 보여준다. */
+    val isCapture: Boolean = false,
+    val showCapture: Boolean = false,
     /** 캡션 첫 줄. 캡션을 못 받아온 게시물은 null. */
     val postTitle: String? = null,
     val subtitle: String = "",

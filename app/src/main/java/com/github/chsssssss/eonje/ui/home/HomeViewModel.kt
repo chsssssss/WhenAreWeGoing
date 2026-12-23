@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.chsssssss.eonje.data.local.FolderEntity
 import com.github.chsssssss.eonje.data.local.PlaceEntity
 import com.github.chsssssss.eonje.data.local.SavedPostEntity
+import com.github.chsssssss.eonje.data.local.isCapture
 import com.github.chsssssss.eonje.domain.model.FolderVisuals
 import com.github.chsssssss.eonje.domain.model.GeoPoint
 import com.github.chsssssss.eonje.domain.model.LocationAvailability
@@ -340,7 +341,7 @@ private fun PlaceEntity.toHomePlace(thumbnailUrl: String?, folder: FolderEntity?
 
 private fun SavedPostEntity.toHomePlacePost() = HomePlacePost(
     id = id,
-    url = instagramUrl,
+    url = instagramUrl.takeUnless { isCapture },
     savedAt = RelativeTimeFormatter.format(createdAt) + " 저장",
     thumbnailUrl = thumbnailUrl,
 )

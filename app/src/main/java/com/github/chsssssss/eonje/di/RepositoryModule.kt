@@ -19,6 +19,8 @@ import com.github.chsssssss.eonje.domain.repository.LocationRepository
 import com.github.chsssssss.eonje.domain.repository.OnboardingRepository
 import com.github.chsssssss.eonje.domain.repository.PlaceRepository
 import com.github.chsssssss.eonje.domain.repository.PlacesChangedNotifier
+import com.github.chsssssss.eonje.domain.usecase.MatchQueue
+import com.github.chsssssss.eonje.domain.usecase.PostMatchScheduler
 import com.github.chsssssss.eonje.widget.TodayPlaceWidgetUpdater
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import com.github.chsssssss.eonje.domain.repository.ThemePreferenceRepository
@@ -78,4 +80,7 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindOnboardingRepository(impl: OnboardingRepositoryImpl): OnboardingRepository
+
+    @Binds
+    abstract fun bindMatchQueue(impl: PostMatchScheduler): MatchQueue
 }

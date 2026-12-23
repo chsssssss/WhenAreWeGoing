@@ -180,6 +180,10 @@ enum class UnresolvedReason {
 - 중복 확인과 저장은 프로세스 안에서 `Mutex`로 직렬화한다(연달아 공유 시 중복 생성 방지)
 - Room에 SavedPost 생성 (동기 처리, 밀리초 단위)
 - 이후 WorkManager로 위임
+- **캡처 이미지**(`image/*` 한 장)도 받는다 — 비공개 게시물처럼 링크로 읽을 수 없는 경우용. `SaveSharedCaptureUseCase`가 이미지를 `files/thumbnails`에 복사한 뒤 토스트를 띄우고 닫는다(읽기 권한이 액티비티와 함께 사라지기 때문). 스키마 변경 없이 `instagramUrl`이 빈 문자열이면 캡처다(`SavedPostEntity.isCapture`)
+  - 게시물 ID를 이미지 내용으로 만들어서 같은 캡처를 다시 공유하면 중복 저장되지 않는다
+  - 캡처는 글자를 읽어야 해서 썸네일(800px)보다 크게(긴 변 1600px 이상, `ThumbnailPolicy.captureLongSide`) 저장하고 1회 정리에서도 뺀다
+  - 게시물 행을 먼저 저장하고 파일을 옮긴다. 순서를 바꾸면 고아 정리가 새 파일을 지울 수 있다
 
 ### F2. 장소 추출 및 매칭 (WorkManager)
 
@@ -194,6 +198,7 @@ enum class UnresolvedReason {
    c. 두 경로 모두 `@Generable` 구조화 출력으로 `[{상호명, 지역, 메뉴}]` 배열 응답 받기
    d. Gemini의 일시 오류(`ServerException` — 5xx·App Check 토큰 거부 포함, `QuotaExceededException`, `RequestTimeoutException`)는 `IOException`으로 감싸 재시도 대상으로 넘긴다. API 키 오류·서비스 비활성화 등 영구 오류만 바로 `PLACE_NOT_FOUND`로 종결
 5. 결과 없으면 2차 파싱: 캡션 + 대표 이미지 함께 전달. 이미지 입력은 온디바이스보다 Firebase AI Logic(Gemini) 경로가 안정적 — 비전은 클라우드 우선
+   - 캡처 게시물은 1~5 대신 저장해둔 이미지를 Gemini에 바로 보낸다(`extractPlacesFromCapture`). Apify를 부르지 않는다. 6부터는 같다
 6. 각 항목 카카오 로컬 검색 (`SearchExtractedPlaceUseCase`, 클라이언트에서 직접 호출, 앱 서명 기반 키 제한). 후보는 저장하지 않고 뽑은 이름·지역만 `extracted_places`에 둔다 — 정리 화면이 열릴 때 같은 방식으로 다시 검색한다
 7. 상태 결정:
    - 추출 1건 + 검색 1건 + 이름 일치(`isSamePlaceName`, 지점명 차이는 허용) → 자동 확정 (RESOLVED). 이름이 다르면 NEEDS_REVIEW
@@ -406,6 +411,14 @@ enum class UnresolvedReason {
 - [x] 위젯·저장 알림은 저장해둔 이름과 지역만 사용
 - [ ] 여러 장소를 한꺼번에 다시 검색해도 되는지 카카오 데브톡에 문의
 - **미확인**: 실기기·에뮬레이터 실행, 기존 설치본에서 업데이트
+
+### 13단계 — 캡처 이미지 공유
+
+- [x] 캡처 이미지를 공유받아 가게를 찾는다(F1·F2의 캡처 항목 참고). 링크가 없으므로 "원본 보기" 대신 `CaptureViewer`로 이미지를 보여준다
+- [x] `share_received`·`post_unresolved`에 `post_type=capture`
+- [ ] 출시 전: 개인정보처리방침과 Play Console 데이터 안전에 "사용자가 공유한 이미지를 Google Gemini로 보냄"을 반영. Gemini 무료 티어는 보낸 내용을 Google 제품 개선에 쓰고 사람이 검토할 수 있으며, 개인정보를 보내지 말라고 [약관](https://ai.google.dev/gemini-api/terms)에 적혀 있다
+- 일부러 뺀 것: 여러 장 한꺼번에 공유
+- **미확인**: 실기기·에뮬레이터 실행, 실제 캡처로 인식률
 
 ## 코딩 컨벤션
 

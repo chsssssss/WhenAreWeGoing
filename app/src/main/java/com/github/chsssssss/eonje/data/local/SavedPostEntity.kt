@@ -18,3 +18,6 @@ data class SavedPostEntity(
     val createdAt: Long,
     val unresolvedReason: UnresolvedReason? = null,
 )
+
+/** 링크 대신 캡처 이미지로 공유받은 게시물. 링크와 캡션이 없고, 이미지는 [SavedPostEntity.thumbnailUrl]에 있다. */
+val SavedPostEntity.isCapture: Boolean get() = instagramUrl.isBlank()

@@ -66,7 +66,7 @@ fun InboxScreen(
     if (uiState.showCleanupDialog) {
         ConfirmDeleteDialog(
             title = "오래된 게시물 ${uiState.staleItemIds.size}개를 삭제할까요?",
-            text = "30일 넘게 정리하지 않은 게시물이에요. 저장된 링크와 찾은 후보가 모두 사라져요.",
+            text = "30일 넘게 정리하지 않은 게시물이에요. 저장된 링크와 캡처, 찾은 후보가 모두 사라져요.",
             onConfirm = viewModel::onConfirmCleanup,
             onDismiss = viewModel::onDismissCleanupDialog,
         )
@@ -75,7 +75,7 @@ fun InboxScreen(
     if (uiState.pendingDeleteId != null) {
         ConfirmDeleteDialog(
             title = "게시물을 삭제할까요?",
-            text = "저장된 링크와 찾은 후보가 사라져요.",
+            text = "저장된 내용과 찾은 후보가 사라져요.",
             onConfirm = viewModel::onConfirmDelete,
             onDismiss = viewModel::onCancelDelete,
         )
@@ -225,7 +225,7 @@ private fun InboxRow(item: InboxItem, onClick: () -> Unit, onRetry: () -> Unit, 
         PlaceholderImage(modifier = Modifier.size(64.dp), imageUrl = item.thumbnailUrl, cornerRadius = 12.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                item.title ?: "인스타그램 게시물",
+                item.title ?: if (item.isCapture) "캡처한 이미지" else "인스타그램 게시물",
                 style = Typography.titleMedium,
                 color = EonjeColors.textPrimary,
                 maxLines = 1,
@@ -288,7 +288,7 @@ private fun InboxScreenPreview() {
                 items = listOf(
                     InboxItem("1", "성수 주말 코스 5곳", "어제", InboxItemState.NEEDS_CHOICE, extractedCount = 5),
                     InboxItem("2", null, "3일 전", InboxItemState.NOT_FOUND, isNetworkError = true),
-                    InboxItem("3", null, "방금 전", InboxItemState.SEARCHING),
+                    InboxItem("3", null, "방금 전", InboxItemState.SEARCHING, isCapture = true),
                 ),
                 isLoading = false,
             ),

@@ -33,7 +33,8 @@ data class HomePlace(
 
 data class HomePlacePost(
     val id: String,
-    val url: String,
+    /** 원본 게시물 링크. 캡처 이미지로 저장한 게시물은 null. */
+    val url: String?,
     val savedAt: String,
     val thumbnailUrl: String? = null,
 )

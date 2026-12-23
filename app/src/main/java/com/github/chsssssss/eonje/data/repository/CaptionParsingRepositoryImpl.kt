@@ -70,7 +70,17 @@ class CaptionParsingRepositoryImpl @Inject constructor(
         if (imageUrls.isEmpty()) {
             extractOnDevice(caption)?.let { return Result.success(it) }
         }
-        return extractViaFirebase(caption, imageUrls)
+        val stage = if (imageUrls.isEmpty()) Events.Stage.CAPTION else Events.Stage.IMAGE
+        return extractViaFirebase(buildExtractionPrompt(caption), stage) {
+            imageUrls.take(MAX_IMAGES).mapNotNull { downloadBitmap(it) }
+        }
+    }
+
+    override suspend fun extractPlacesFromCapture(imageUrl: String): Result<List<ExtractedPlace>> {
+        // 캡처는 이미지가 전부라, 못 읽었으면 AI를 부르지 않고 끝낸다.
+        val bitmap = downloadBitmap(imageUrl)
+            ?: return Result.failure(IllegalStateException("캡처 이미지를 읽지 못했어요"))
+        return extractViaFirebase(CAPTURE_PROMPT, Events.Stage.IMAGE) { listOf(bitmap) }
     }
 
     private suspend fun extractOnDevice(caption: String): List<ExtractedPlace>? {
@@ -87,20 +97,23 @@ class CaptionParsingRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun extractViaFirebase(caption: String, imageUrls: List<String>): Result<List<ExtractedPlace>> {
+    private suspend fun extractViaFirebase(
+        promptText: String,
+        stage: String,
+        loadImages: suspend () -> List<Bitmap>,
+    ): Result<List<ExtractedPlace>> {
         val model = firebaseModel
             ?: return Result.failure(IllegalStateException("Firebase 프로젝트가 아직 설정되지 않았어요"))
         return try {
-            val bitmaps = imageUrls.take(MAX_IMAGES).mapNotNull { downloadBitmap(it) }
+            val bitmaps = loadImages()
             val prompt = content {
-                text(buildExtractionPrompt(caption))
+                text(promptText)
                 bitmaps.forEach { image(it) }
             }
             val response = model.generateContent(prompt)
             // 응답이 비었거나 깨진 것과 "맛집 없음"([])을 구분해야 실패 원인을 알 수 있다.
             val places = response.text?.let { parsePlaces(it) }
                 ?: return Result.failure(SerializationException("Gemini 응답을 읽지 못했어요"))
-            val stage = if (imageUrls.isEmpty()) Events.Stage.CAPTION else Events.Stage.IMAGE
             logParse(Events.Engine.CLOUD, stage, places.size)
             Result.success(places)
         } catch (e: CancellationException) {
@@ -205,6 +218,16 @@ class CaptionParsingRepositoryImpl @Inject constructor(
     }
 
     private companion object {
+        // 캡처에는 게시물 말고도 계정명·댓글·상태 표시줄이 함께 찍힌다. 그것들을 가게 이름으로 읽지 않게 한다.
+        val CAPTURE_PROMPT = """
+            이 이미지는 맛집을 소개하는 인스타그램 게시물이나 스토리의 화면을 캡처한 것이다.
+            사진 위의 글자, 본문, 위치 태그에서 소개하는 맛집 정보를 찾아 JSON 배열로만 응답해라.
+            각 항목은 {"name": "상호명", "region": "지역(선택)", "menu": "대표 메뉴(선택)"} 형식이다.
+            상호명은 화면에 적힌 그대로 쓰고, 적혀 있지 않은 이름을 짐작해서 만들지 마라.
+            게시물을 올린 계정명, 댓글 작성자, 상태 표시줄, 버튼 글자는 상호명이 아니다. 단, 가게가 직접 올린 게시물이면 그 가게는 포함해라.
+            맛집이 없으면 빈 배열 []만 반환해라. JSON 외의 다른 텍스트는 절대 포함하지 마라.
+        """.trimIndent()
+
         val EXTRACTED_PLACE_LIST_SCHEMA: Schema = Schema.array(
             Schema.obj(
                 properties = mapOf(

@@ -74,6 +74,7 @@ import androidx.core.net.toUri
 import com.github.chsssssss.eonje.data.local.FolderEntity
 import com.github.chsssssss.eonje.domain.model.FolderVisuals
 import com.github.chsssssss.eonje.domain.model.PlaceCandidate
+import com.github.chsssssss.eonje.ui.components.CaptureViewer
 import com.github.chsssssss.eonje.ui.components.ConfirmDeleteDialog
 import com.github.chsssssss.eonje.ui.components.DeleteFolderDialog
 import com.github.chsssssss.eonje.ui.components.FolderDot
@@ -467,6 +468,10 @@ internal fun PlaceDetailSheetContent(
     val context = LocalContext.current
     var isEditingMemo by remember(place.id) { mutableStateOf(false) }
     var isConfirmingDelete by remember(place.id) { mutableStateOf(false) }
+    var openedCapture by remember(place.id) { mutableStateOf<HomePlacePost?>(null) }
+    val openPost = { post: HomePlacePost ->
+        if (post.url != null) context.openUrl(post.url) else openedCapture = post
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth().anchoredDraggable(sheetState, Orientation.Vertical)) {
@@ -521,8 +526,8 @@ internal fun PlaceDetailSheetContent(
                 }
                 posts.firstOrNull()?.let { post ->
                     SecondaryButton(
-                        text = "원본 게시물",
-                        onClick = { context.openUrl(post.url) },
+                        text = if (post.url != null) "원본 게시물" else "캡처 보기",
+                        onClick = { openPost(post) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -548,9 +553,13 @@ internal fun PlaceDetailSheetContent(
                     color = EonjeColors.textPrimary,
                     modifier = Modifier.padding(top = 24.dp, bottom = 12.dp),
                 )
-                PostGrid(posts = posts, onPostClick = { context.openUrl(it.url) })
+                PostGrid(posts = posts, onPostClick = openPost)
             }
         }
+    }
+
+    openedCapture?.let { post ->
+        CaptureViewer(imageUrl = post.thumbnailUrl, onDismiss = { openedCapture = null })
     }
 
     if (isEditingMemo) {
@@ -623,7 +632,7 @@ private fun DetailRow(label: String, onClick: () -> Unit, content: @Composable (
     HorizontalDivider(color = EonjeColors.border)
 }
 
-/** 이 가게가 나온 게시물 사진을 두 칸씩 보여준다. 누르면 인스타그램에서 연다. */
+/** 이 가게가 나온 게시물 사진을 두 칸씩 보여준다. 누르면 인스타그램에서 열고, 캡처면 이미지를 크게 보여준다. */
 @Composable
 private fun PostGrid(posts: List<HomePlacePost>, onPostClick: (HomePlacePost) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

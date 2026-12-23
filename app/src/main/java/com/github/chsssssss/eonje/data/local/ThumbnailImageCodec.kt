@@ -10,6 +10,7 @@ import android.util.Log
 import com.github.chsssssss.eonje.BuildConfig
 import java.io.File
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** 썸네일 저장·정리에 쓰는 고정 값. 한곳에 모아둬서 저장 경로와 1회 정리가 같은 기준을 쓴다. */
@@ -27,6 +28,21 @@ internal object ThumbnailPolicy {
 
     /** 이보다 오래된 .tmp는 비정상 종료로 남은 것으로 보고 지운다. 진행 중인 다운로드를 지우지 않으려는 여유. */
     const val STALE_TMP_MILLIS = 60L * 60 * 1000
+
+    // 캡처는 글자를 읽어야 해서 썸네일보다 크게 남긴다. 일반 화면(1080x2400)은 긴 변 1600이면 충분하고,
+    // 세로로 긴 스크롤 캡처는 긴 변만 맞추면 글자가 뭉개지므로 짧은 변도 함께 본다.
+    private const val CAPTURE_LONG_SIDE = 1600
+    private const val CAPTURE_SHORT_SIDE = 720
+    private const val CAPTURE_MAX_LONG_SIDE = 4096
+
+    /** 공유받은 캡처를 저장할 때의 긴 변 상한(px). */
+    fun captureLongSide(bounds: ImageBounds): Int {
+        val longSide = max(bounds.width, bounds.height)
+        val shortSide = min(bounds.width, bounds.height)
+        val readable = (longSide.toLong() * CAPTURE_SHORT_SIDE / shortSide)
+            .coerceAtMost(CAPTURE_MAX_LONG_SIDE.toLong()).toInt()
+        return max(CAPTURE_LONG_SIDE, readable)
+    }
 
     /**
      * 디코딩 시 이미지를 2의 거듭제곱 비율로 미리 줄이는 값. 줄인 뒤에도 긴 변이 [target] 이상 남도록 해서

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.chsssssss.eonje.data.analytics.Events
 import com.github.chsssssss.eonje.data.local.PlaceEntity
+import com.github.chsssssss.eonje.data.local.isCapture
 import com.github.chsssssss.eonje.domain.model.PlaceCandidate
 import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
@@ -73,6 +74,7 @@ class ResolveViewModel @Inject constructor(
                 it.copy(
                     instagramUrl = post?.instagramUrl.orEmpty(),
                     thumbnailUrl = post?.thumbnailUrl,
+                    isCapture = post?.isCapture == true,
                     postTitle = captionPreview(post?.caption),
                     canRetry = post?.status == ResolveStatus.UNRESOLVED,
                     subtitle = post?.let { p -> RelativeTimeFormatter.format(p.createdAt) + " 저장" }.orEmpty(),
@@ -218,9 +220,17 @@ class ResolveViewModel @Inject constructor(
     }
 
     fun onOpenOriginal() {
+        if (_uiState.value.isCapture) {
+            _uiState.update { it.copy(showCapture = true) }
+            return
+        }
         val url = _uiState.value.instagramUrl
         if (url.isBlank()) return
         _events.trySend(ResolveEvent.OpenUrl(url))
+    }
+
+    fun onDismissCapture() {
+        _uiState.update { it.copy(showCapture = false) }
     }
 
     fun onToggleGroupChecked(extractionIndex: Int) {
