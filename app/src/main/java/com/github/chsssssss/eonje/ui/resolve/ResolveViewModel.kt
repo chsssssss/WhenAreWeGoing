@@ -4,31 +4,31 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.chsssssss.eonje.data.analytics.Events
-import com.github.chsssssss.eonje.data.local.ExtractedCandidateEntity
 import com.github.chsssssss.eonje.data.local.PlaceEntity
 import com.github.chsssssss.eonje.domain.model.PlaceCandidate
 import com.github.chsssssss.eonje.domain.model.ResolveStatus
-import com.github.chsssssss.eonje.domain.repository.ExtractedCandidateRepository
+import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
 import com.github.chsssssss.eonje.domain.repository.FolderRepository
 import com.github.chsssssss.eonje.domain.repository.KakaoLocalRepository
 import com.github.chsssssss.eonje.domain.repository.PlaceRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
+import com.github.chsssssss.eonje.domain.usecase.PlaceLocator
 import com.github.chsssssss.eonje.domain.usecase.PostMatchScheduler
+import com.github.chsssssss.eonje.domain.usecase.SearchExtractedPlaceUseCase
 import com.github.chsssssss.eonje.domain.util.RelativeTimeFormatter
 import com.github.chsssssss.eonje.domain.util.captionPreview
 import com.github.chsssssss.eonje.ui.navigation.EonjeDestinations
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.logEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -45,7 +45,9 @@ class ResolveViewModel @Inject constructor(
     private val savedPostRepository: SavedPostRepository,
     private val placeRepository: PlaceRepository,
     private val kakaoLocalRepository: KakaoLocalRepository,
-    private val extractedCandidateRepository: ExtractedCandidateRepository,
+    private val extractedPlaceRepository: ExtractedPlaceRepository,
+    private val searchExtractedPlace: SearchExtractedPlaceUseCase,
+    private val placeLocator: PlaceLocator,
     private val folderRepository: FolderRepository,
     private val postMatchScheduler: PostMatchScheduler,
     private val analytics: FirebaseAnalytics,
@@ -76,11 +78,7 @@ class ResolveViewModel @Inject constructor(
                     isMultiMode = isMulti,
                 )
             }
-            if (isMulti) {
-                // 한 번만 읽는다 — 계속 구독하면 표가 바뀔 때마다 사용자가 고른 내용이 초기화된다.
-                val groups = buildGroups(extractedCandidateRepository.observeForPost(postId).first())
-                _uiState.update { it.copy(multiGroups = groups) }
-            }
+            if (isMulti) loadGroups()
         }
 
         viewModelScope.launch {
@@ -94,31 +92,51 @@ class ResolveViewModel @Inject constructor(
         }
     }
 
-    private fun buildGroups(rows: List<ExtractedCandidateEntity>): List<MultiCandidateGroup> {
-        val rowsByIndex = rows.groupBy { it.extractionIndex }.toSortedMap()
-        return rowsByIndex.map { (index, group) ->
-            val sorted = group.sortedBy { it.rank }
-            val candidates = sorted.map { it.toPlaceCandidate() }
-            MultiCandidateGroup(
-                extractionIndex = index,
-                extractedName = sorted.first().extractedName,
-                candidates = candidates,
-                selected = candidates.firstOrNull(),
-                checked = candidates.isNotEmpty(),
-                // 가게가 하나뿐이면 후보를 비교하는 게 할 일의 전부라 처음부터 펼쳐둔다.
-                expanded = rowsByIndex.size == 1 && candidates.size > 1,
-            )
+    /** 카카오 후보는 저장해두지 않으므로 화면을 열 때마다 뽑아둔 이름으로 다시 찾는다. */
+    private suspend fun loadGroups() {
+        val extracted = extractedPlaceRepository.findForPost(postId)
+        _uiState.update { state ->
+            state.copy(multiGroups = extracted.mapIndexed { index, place ->
+                MultiCandidateGroup(index, place.name, region = place.region, isSearching = true)
+            })
+        }
+        coroutineScope {
+            extracted.forEachIndexed { index, place ->
+                launch {
+                    val result = searchExtractedPlace(place)
+                    updateGroup(index) { group ->
+                        group.withFound(
+                            found = result.getOrNull()?.candidates.orEmpty().take(MAX_CANDIDATES_PER_GROUP),
+                            hasError = result.isFailure,
+                            // 가게가 하나뿐이면 후보를 비교하는 게 할 일의 전부라 처음부터 펼쳐둔다.
+                            expandIfMultiple = extracted.size == 1,
+                        )
+                    }
+                }
+            }
         }
     }
 
-    private fun ExtractedCandidateEntity.toPlaceCandidate() = PlaceCandidate(
-        kakaoPlaceId = kakaoPlaceId,
-        name = name,
-        address = address,
-        category = category,
-        latitude = latitude,
-        longitude = longitude,
-    )
+    // 찾는 사이에 사용자가 직접 검색해 고른 가게가 있으면 그 선택을 지킨다.
+    private fun MultiCandidateGroup.withFound(found: List<PlaceCandidate>, hasError: Boolean, expandIfMultiple: Boolean) =
+        if (selected != null) {
+            copy(candidates = (candidates + found).distinctBy { it.kakaoPlaceId }, isSearching = false)
+        } else {
+            copy(
+                candidates = found,
+                selected = found.firstOrNull(),
+                checked = found.isNotEmpty(),
+                expanded = expanded || (expandIfMultiple && found.size > 1),
+                isSearching = false,
+                hasSearchError = hasError,
+            )
+        }
+
+    private fun updateGroup(extractionIndex: Int, transform: (MultiCandidateGroup) -> MultiCandidateGroup) {
+        _uiState.update { state ->
+            state.copy(multiGroups = state.multiGroups.map { if (it.extractionIndex == extractionIndex) transform(it) else it })
+        }
+    }
 
     // collectLatest에서 부르므로 다음 글자가 들어오면 기다리던 검색은 취소된다(디바운스).
     private suspend fun runSearch(rawQuery: String) {
@@ -166,7 +184,7 @@ class ResolveViewModel @Inject constructor(
                     }
                     SearchTarget.NewGroup -> state.multiGroups + MultiCandidateGroup(
                         extractionIndex = (state.multiGroups.maxOfOrNull { it.extractionIndex } ?: -1) + 1,
-                        extractedName = candidate.name,
+                        extractedName = candidate.query,
                         candidates = listOf(candidate),
                         selected = candidate,
                         checked = true,
@@ -276,11 +294,11 @@ class ResolveViewModel @Inject constructor(
             // 이미 저장돼 있던 가게도 이번에 고른 폴더로 옮긴다. 폴더를 안 골랐으면 원래 폴더를 그대로 둔다.
             state.selectedFolderId?.let { placeRepository.assignFolderToPlaces(placeIds, it) }
             savedPostRepository.updateStatus(postId, ResolveStatus.RESOLVED, unresolvedReason = null)
-            extractedCandidateRepository.replaceForPost(postId, emptyList())
+            extractedPlaceRepository.replaceForPost(postId, emptyList())
             logSaved(state, savedCount = places.size)
 
             _uiState.update { it.copy(isSaving = false) }
-            val message = if (places.size == 1) "${places.first().name} 저장했어요" else "${places.size}곳 저장했어요"
+            val message = if (places.size == 1) "${places.first().candidate.name} 저장했어요" else "${places.size}곳 저장했어요"
             _events.send(ResolveEvent.Toast(message))
             _events.send(ResolveEvent.NavigateBack)
         }
@@ -295,28 +313,15 @@ class ResolveViewModel @Inject constructor(
         }
     }
 
-    private suspend fun savePlace(candidate: PlaceCandidate): String {
-        val now = System.currentTimeMillis()
-        val placeId = placeRepository.save(
-            PlaceEntity(
-                id = UUID.randomUUID().toString(),
-                name = candidate.name,
-                address = candidate.address,
-                latitude = candidate.latitude,
-                longitude = candidate.longitude,
-                kakaoPlaceId = candidate.kakaoPlaceId,
-                category = candidate.category,
-                memo = null,
-                status = ResolveStatus.RESOLVED,
-                createdAt = now,
-                resolvedAt = now,
-            )
-        )
+    private suspend fun savePlace(place: PlaceToSave): String {
+        val placeId = placeRepository.save(PlaceEntity.resolved(place.candidate, place.name, place.region))
         placeRepository.linkPostToPlace(postId, placeId)
+        placeLocator.remember(placeId, place.candidate)
         return placeId
     }
 
     private companion object {
         const val SEARCH_DEBOUNCE_MILLIS = 400L
+        const val MAX_CANDIDATES_PER_GROUP = 5
     }
 }

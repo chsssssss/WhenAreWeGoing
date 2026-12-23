@@ -6,11 +6,17 @@ import com.github.chsssssss.eonje.domain.model.PlaceCandidate
 data class MultiCandidateGroup(
     val extractionIndex: Int,
     val extractedName: String,
-    val candidates: List<PlaceCandidate>,
-    val selected: PlaceCandidate?,
-    val checked: Boolean,
+    val candidates: List<PlaceCandidate> = emptyList(),
+    val selected: PlaceCandidate? = null,
+    val checked: Boolean = false,
     val expanded: Boolean = false,
+    val region: String? = null,
+    val isSearching: Boolean = false,
+    val hasSearchError: Boolean = false,
 )
+
+/** 저장할 가게. [name]·[region]은 게시물에서 뽑았거나 사용자가 입력한 값이고, [candidate]의 카카오 정보는 저장하지 않는다. */
+data class PlaceToSave(val candidate: PlaceCandidate, val name: String, val region: String?)
 
 /** 다중 모드에서 직접 검색으로 고른 가게를 어디에 넣을지. */
 sealed interface SearchTarget {
@@ -51,10 +57,12 @@ data class ResolveUiState(
     val selectedFolder: FolderEntity? get() = folders.firstOrNull { it.id == selectedFolderId }
 
     /** 저장 버튼을 누르면 저장될 가게들. 두 항목에서 같은 가게를 골랐으면 한 곳으로 센다. */
-    val placesToSave: List<PlaceCandidate>
+    val placesToSave: List<PlaceToSave>
         get() = if (isMultiMode) {
-            multiGroups.filter { it.checked }.mapNotNull { it.selected }.distinctBy { it.kakaoPlaceId }
+            multiGroups.filter { it.checked }
+                .mapNotNull { group -> group.selected?.let { PlaceToSave(it, group.extractedName, group.region) } }
+                .distinctBy { it.candidate.kakaoPlaceId }
         } else {
-            listOfNotNull(selected)
+            listOfNotNull(selected?.let { PlaceToSave(it, name = it.query, region = null) })
         }
 }

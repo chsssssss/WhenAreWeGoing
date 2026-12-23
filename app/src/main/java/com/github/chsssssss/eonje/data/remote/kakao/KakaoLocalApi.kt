@@ -9,6 +9,6 @@ interface KakaoLocalApi {
     suspend fun searchKeyword(
         @Header("Authorization") authorization: String,
         @Query("query") query: String,
-        @Query("size") size: Int = 10,
+        @Query("size") size: Int = 15,
     ): KakaoLocalSearchResponse
 }

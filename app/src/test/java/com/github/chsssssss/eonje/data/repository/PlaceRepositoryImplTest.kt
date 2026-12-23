@@ -67,14 +67,24 @@ class PlaceRepositoryImplTest {
         assertEquals(null, repository.findById(id)?.memo)
     }
 
-    private fun place(kakaoPlaceId: String?, name: String) = PlaceEntity(
+    @Test
+    fun `카카오 상호로 저장돼 있던 장소를 다시 저장하면 새로 얻은 이름으로 바꾼다`() = runBlocking {
+        val repository = PlaceRepositoryImpl(FakePlaceDao(), FakePostPlaceCrossRefDao(), placesChangedNotifier = {})
+        val id = repository.save(place("kakao-1", "소하염 성수점", searchQuery = null))
+
+        repository.save(place("kakao-1", "소하염", searchQuery = "성수 소하염"))
+        assertEquals("소하염", repository.findById(id)?.name)
+
+        repository.save(place("kakao-1", "다른 이름", searchQuery = "다른 이름"))
+        assertEquals("이미 바꾼 이름은 그대로 둔다", "소하염", repository.findById(id)?.name)
+    }
+
+    private fun place(kakaoPlaceId: String?, name: String, searchQuery: String? = name) = PlaceEntity(
         id = "generated-$name",
         name = name,
-        address = null,
-        latitude = null,
-        longitude = null,
+        region = null,
+        searchQuery = searchQuery,
         kakaoPlaceId = kakaoPlaceId,
-        category = null,
         memo = null,
         status = ResolveStatus.RESOLVED,
         createdAt = 0L,
@@ -112,6 +122,10 @@ class PlaceRepositoryImplTest {
 
         override suspend fun updateMemo(placeId: String, memo: String?) {
             places[placeId]?.let { places[placeId] = it.copy(memo = memo) }
+        }
+
+        override suspend fun updateName(placeId: String, name: String, region: String?, searchQuery: String) {
+            places[placeId]?.let { places[placeId] = it.copy(name = name, region = region, searchQuery = searchQuery) }
         }
 
         override suspend fun delete(id: String) {

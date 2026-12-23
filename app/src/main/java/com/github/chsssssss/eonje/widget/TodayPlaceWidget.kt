@@ -97,7 +97,7 @@ class TodayPlaceWidget : GlanceAppWidget() {
         return TodayPlace(
             id = place.id,
             name = place.name.orEmpty(),
-            neighborhood = neighborhoodOf(place.address),
+            neighborhood = neighborhoodOf(place.region) ?: place.region,
             folderName = folder?.name,
             folderColor = folder?.color ?: FolderVisuals.UNCLASSIFIED_COLOR,
         )

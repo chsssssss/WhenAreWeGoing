@@ -34,10 +34,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.work.WorkManager
+import androidx.lifecycle.lifecycleScope
 import com.github.chsssssss.eonje.data.analytics.Events
 import com.github.chsssssss.eonje.data.worker.ThumbnailMaintenanceWorker
 import com.github.chsssssss.eonje.domain.model.ThemeMode
 import com.github.chsssssss.eonje.domain.repository.ThemePreferenceRepository
+import com.github.chsssssss.eonje.domain.usecase.PlaceLocator
 import com.github.chsssssss.eonje.ui.components.BottomNavBar
 import com.github.chsssssss.eonje.ui.components.EonjeImageLoader
 import com.github.chsssssss.eonje.ui.navigation.AppShellViewModel
@@ -50,12 +52,19 @@ import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.logEvent
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var themePreferenceRepository: ThemePreferenceRepository
     @Inject lateinit var analytics: FirebaseAnalytics
+    @Inject lateinit var placeLocator: PlaceLocator
+
+    private var stoppedAt: Long? = null
+    private var discardPlacesJob: Job? = null
 
     // EonjeApp의 hiltViewModel()과 같은 액티비티 스코프·같은 키라 동일한 인스턴스다.
     private val shellViewModel: AppShellViewModel by viewModels()
@@ -94,6 +103,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // 카카오 검색 결과는 앱을 쓰는 동안만 들고 있는다. 길찾기나 인스타그램에 잠깐 다녀오는 정도로는 다시 검색하지 않도록
+    // 앱을 떠나고 [PLACES_KEEP_MILLIS]가 지나면 버린다. 기기가 잠들면 delay도 멈추므로 돌아올 때 시간을 한 번 더 본다.
+    override fun onStop() {
+        super.onStop()
+        stoppedAt = SystemClock.elapsedRealtime()
+        discardPlacesJob = lifecycleScope.launch {
+            delay(PLACES_KEEP_MILLIS)
+            placeLocator.clear()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        discardPlacesJob?.cancel()
+        val awayMillis = SystemClock.elapsedRealtime() - (stoppedAt ?: return)
+        if (awayMillis >= PLACES_KEEP_MILLIS) placeLocator.clear()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) placeLocator.clear()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -112,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val SPLASH_MAX_KEEP_MILLIS = 1_000L
+        const val PLACES_KEEP_MILLIS = 10 * 60_000L
     }
 }
 

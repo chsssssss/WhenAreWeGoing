@@ -318,16 +318,16 @@ SavedPostEntity ──┐                    ┌── PlaceEntity
  (게시물)          │  PostPlaceCrossRef │    (장소)
                   └────────────────────┘        │
                                                 │  PlaceTagCrossRef
-ExtractedCandidateEntity                        └──────────── TagEntity
- (정리 화면에 보여줄 후보 목록)                                    (태그)
+ExtractedPlaceEntity                            └──────────── TagEntity
+ (게시물에서 뽑은 가게 이름)                                      (태그)
 ```
 
 | 테이블 | 역할 | 주요 필드 |
 |---|---|---|
 | `saved_posts` | 공유받은 게시물 | `instagramUrl`, `shortcode`, `caption`, `thumbnailUrl`, `status`, `extractedCount`, `unresolvedReason` |
-| `places` | 확정된 장소 | `name`, `address`, `latitude`, `longitude`, `kakaoPlaceId`, `category`, `memo`, `status` |
+| `places` | 확정된 장소. 카카오가 준 상호·주소·좌표는 저장하지 않고 앱을 열 때 다시 검색한다 | `name`, `region`, `searchQuery`, `kakaoPlaceId`, `memo`, `status` |
 | `post_place_cross_ref` | 게시물 ↔ 장소 연결 | |
-| `extracted_candidates` | AI가 뽑은 항목별 카카오 후보 | `extractionIndex`, `extractedName`, `rank`, 후보 정보 |
+| `extracted_places` | 게시물에서 AI가 뽑은 가게. 카카오 후보는 정리 화면을 열 때 검색한다 | `extractionIndex`, `name`, `region` |
 | `tags` / `place_tag_cross_ref` | 태그 | |
 
 ### 상태 전이

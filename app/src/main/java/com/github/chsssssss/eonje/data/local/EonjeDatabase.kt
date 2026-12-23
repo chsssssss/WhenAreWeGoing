@@ -9,10 +9,10 @@ import androidx.room.TypeConverters
         SavedPostEntity::class,
         PlaceEntity::class,
         PostPlaceCrossRef::class,
-        ExtractedCandidateEntity::class,
+        ExtractedPlaceEntity::class,
         FolderEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -20,6 +20,6 @@ abstract class EonjeDatabase : RoomDatabase() {
     abstract fun savedPostDao(): SavedPostDao
     abstract fun placeDao(): PlaceDao
     abstract fun postPlaceCrossRefDao(): PostPlaceCrossRefDao
-    abstract fun extractedCandidateDao(): ExtractedCandidateDao
+    abstract fun extractedPlaceDao(): ExtractedPlaceDao
     abstract fun folderDao(): FolderDao
 }

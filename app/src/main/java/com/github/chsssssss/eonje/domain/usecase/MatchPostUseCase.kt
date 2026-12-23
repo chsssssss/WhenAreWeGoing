@@ -2,7 +2,6 @@ package com.github.chsssssss.eonje.domain.usecase
 
 import android.os.SystemClock
 import com.github.chsssssss.eonje.data.analytics.Events
-import com.github.chsssssss.eonje.data.local.ExtractedCandidateEntity
 import com.github.chsssssss.eonje.data.local.PlaceEntity
 import com.github.chsssssss.eonje.data.local.ThumbnailStore
 import com.github.chsssssss.eonje.domain.model.ExtractedPlace
@@ -11,19 +10,15 @@ import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.model.UnresolvedReason
 import com.github.chsssssss.eonje.domain.notification.PlaceSavedNotifier
 import com.github.chsssssss.eonje.domain.repository.CaptionParsingRepository
-import com.github.chsssssss.eonje.domain.repository.ExtractedCandidateRepository
+import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
 import com.github.chsssssss.eonje.domain.repository.InstagramMetaLookupRepository
-import com.github.chsssssss.eonje.domain.repository.KakaoLocalRepository
 import com.github.chsssssss.eonje.domain.repository.PlaceRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.logEvent
 import retrofit2.HttpException
 import java.io.IOException
-import java.util.UUID
 import javax.inject.Inject
-
-private const val MAX_CANDIDATES_PER_ITEM = 5
 
 sealed interface MatchPostResult {
     /** 확정/보류/미확정 중 하나로 종결됨 — 더 이상 재시도할 필요 없음. */
@@ -41,9 +36,9 @@ class MatchPostUseCase @Inject constructor(
     private val savedPostRepository: SavedPostRepository,
     private val metaLookupRepository: InstagramMetaLookupRepository,
     private val captionParsingRepository: CaptionParsingRepository,
-    private val kakaoLocalRepository: KakaoLocalRepository,
+    private val searchExtractedPlace: SearchExtractedPlaceUseCase,
     private val placeRepository: PlaceRepository,
-    private val extractedCandidateRepository: ExtractedCandidateRepository,
+    private val extractedPlaceRepository: ExtractedPlaceRepository,
     private val thumbnailStore: ThumbnailStore,
     private val notifier: PlaceSavedNotifier,
     private val analytics: FirebaseAnalytics,
@@ -95,7 +90,7 @@ class MatchPostUseCase @Inject constructor(
         val searched = mutableListOf<Pair<ExtractedPlace, List<PlaceCandidate>>>()
         var usedLooseSearch = false
         for (place in extracted) {
-            val result = searchCandidates(place)
+            val result = searchExtractedPlace(place)
             if (result.isRetryableFailure()) return MatchPostResult.Retry
             val outcome = result.getOrNull()
             if (outcome?.isLoose == true) usedLooseSearch = true
@@ -113,13 +108,15 @@ class MatchPostUseCase @Inject constructor(
                 // 느슨한 검색(상호명만)으로 건진 결과는 같은 브랜드의 다른 지점일 수 있어서
                 // 딱 1건이어도 자동 확정하지 않고 사용자에게 확인받는다.
                 candidates.size == 1 && !usedLooseSearch -> {
-                    autoResolve(postId, candidates.first())
+                    autoResolve(postId, extracted.first(), candidates.first())
                     return MatchPostResult.Done
                 }
             }
         }
 
-        saveCandidatesForReview(postId, searched)
+        // 후보는 저장하지 않는다 — 정리 화면이 열릴 때 같은 이름으로 다시 검색한다.
+        extractedPlaceRepository.replaceForPost(postId, extracted)
+        savedPostRepository.updateStatus(postId, ResolveStatus.NEEDS_REVIEW, unresolvedReason = null)
         return MatchPostResult.Done
     }
 
@@ -167,25 +164,6 @@ class MatchPostUseCase @Inject constructor(
         unresolved(postId, UnresolvedReason.NETWORK_ERROR)
     }
 
-    /** [isLoose]는 지역까지 맞춘 정확한 결과가 아니라 상호명만으로 느슨하게 건진 결과라는 표시다. */
-    private data class SearchOutcome(val candidates: List<PlaceCandidate>, val isLoose: Boolean)
-
-    private suspend fun searchCandidates(place: ExtractedPlace): Result<SearchOutcome> {
-        val region = place.region?.takeIf { it.isNotBlank() }
-        val precise = kakaoLocalRepository.searchPlaces(listOfNotNull(region, place.name).joinToString(" "))
-        if (region == null || precise.isFailure || precise.getOrNull()?.isNotEmpty() == true) {
-            return precise.map { SearchOutcome(it, isLoose = false) }
-        }
-
-        // 지역과 상호명을 전부 이어붙이면("춘천시 후평동 반마리닭국수 후평점") 카카오가 0건을 주는 일이 잦다.
-        // 상호명만으로 다시 찾되, 같은 이름의 다른 도시 가게가 딸려오지 않도록 지역명으로 걸러낸다.
-        val regionKeyword = region.substringBefore(' ')
-        return kakaoLocalRepository.searchPlaces(place.name)
-            .map { candidates ->
-                SearchOutcome(candidates.filter { it.isIn(regionKeyword) }, isLoose = true)
-            }
-    }
-
     // IOException(네트워크 자체 실패)뿐 아니라, 서버 쪽 일시 오류(5xx)·호출 제한(429)도 재시도 대상으로 본다 —
     // 그 외 HTTP 에러(4xx 등)는 다시 불러도 똑같이 실패할 가능성이 높아 바로 UNRESOLVED로 종결한다.
     private fun <T> Result<T>.isRetryableFailure(): Boolean {
@@ -198,51 +176,13 @@ class MatchPostUseCase @Inject constructor(
         return false
     }
 
-    private suspend fun autoResolve(postId: String, candidate: PlaceCandidate) {
-        val now = System.currentTimeMillis()
-        val placeId = placeRepository.save(
-            PlaceEntity(
-                id = UUID.randomUUID().toString(),
-                name = candidate.name,
-                address = candidate.address,
-                latitude = candidate.latitude,
-                longitude = candidate.longitude,
-                kakaoPlaceId = candidate.kakaoPlaceId,
-                category = candidate.category,
-                memo = null,
-                status = ResolveStatus.RESOLVED,
-                createdAt = now,
-                resolvedAt = now,
-            )
-        )
+    private suspend fun autoResolve(postId: String, place: ExtractedPlace, candidate: PlaceCandidate) {
+        val placeId = placeRepository.save(PlaceEntity.resolved(candidate, name = place.name, region = place.region))
         placeRepository.linkPostToPlace(postId, placeId)
         savedPostRepository.updateStatus(postId, ResolveStatus.RESOLVED, unresolvedReason = null)
         analytics.logEvent(Events.POST_RESOLVED) { param(Events.Param.SOURCE, Events.Source.AUTO) }
-        notifier.notifyResolved(candidate.name)
-    }
-
-    private suspend fun saveCandidatesForReview(
-        postId: String,
-        searched: List<Pair<ExtractedPlace, List<PlaceCandidate>>>,
-    ) {
-        val entities = searched.flatMapIndexed { index, (place, candidates) ->
-            candidates.take(MAX_CANDIDATES_PER_ITEM).mapIndexed { rank, candidate ->
-                ExtractedCandidateEntity(
-                    postId = postId,
-                    extractionIndex = index,
-                    extractedName = place.name,
-                    rank = rank,
-                    kakaoPlaceId = candidate.kakaoPlaceId,
-                    name = candidate.name,
-                    address = candidate.address,
-                    category = candidate.category,
-                    latitude = candidate.latitude,
-                    longitude = candidate.longitude,
-                )
-            }
-        }
-        extractedCandidateRepository.replaceForPost(postId, entities)
-        savedPostRepository.updateStatus(postId, ResolveStatus.NEEDS_REVIEW, unresolvedReason = null)
+        // 알림은 앱을 닫은 뒤에도 남으므로 카카오 상호 대신 게시물에서 뽑은 이름을 쓴다.
+        notifier.notifyResolved(place.name)
     }
 
     private suspend fun unresolved(postId: String, reason: UnresolvedReason): MatchPostResult {

@@ -14,7 +14,9 @@ import com.github.chsssssss.eonje.domain.repository.KakaoLocalRepository
 import com.github.chsssssss.eonje.domain.repository.LocationRepository
 import com.github.chsssssss.eonje.domain.repository.PlaceRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
-import com.github.chsssssss.eonje.domain.model.ResolveStatus
+import com.github.chsssssss.eonje.domain.usecase.LegacyPlaceCleaner
+import com.github.chsssssss.eonje.domain.usecase.PlaceLocator
+import com.github.chsssssss.eonje.domain.usecase.PlaceLookup
 import com.github.chsssssss.eonje.domain.util.RelativeTimeFormatter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -26,13 +28,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
@@ -42,6 +46,8 @@ class HomeViewModel @Inject constructor(
     private val folderRepository: FolderRepository,
     private val locationRepository: LocationRepository,
     private val kakaoLocalRepository: KakaoLocalRepository,
+    private val placeLocator: PlaceLocator,
+    private val legacyPlaceCleaner: LegacyPlaceCleaner,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -50,6 +56,9 @@ class HomeViewModel @Inject constructor(
     private val folderFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
     private val folderPickerForPlaceId = MutableStateFlow<String?>(null)
     private val showCreateFolderSheet = MutableStateFlow(false)
+
+    /** 화면이 보일 때마다 하나씩 늘어난다 — 장소의 위치를 다시 찾아야 하는지 확인하라는 신호. */
+    private val locateRequests = MutableStateFlow(0)
 
     private val locationAvailability = MutableStateFlow(LocationAvailability.AVAILABLE)
     private val locationNoticeDismissed = MutableStateFlow(false)
@@ -75,6 +84,21 @@ class HomeViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collectLatest { query -> searchNewPlaces(query) }
         }
+        viewModelScope.launch {
+            // conflate라 찾는 도중에 목록이 바뀌어도 하던 검색을 버리지 않고, 끝난 뒤 새로 생긴 장소만 마저 찾는다.
+            combine(placeRepository.observeAll(), locateRequests) { places, requests -> places.takeIf { requests > 0 } }
+                .filterNotNull()
+                .conflate()
+                .collect { places ->
+                    placeLocator.locate(places)
+                    legacyPlaceCleaner.clean(places, placeLocator.lookups.value)
+                }
+        }
+    }
+
+    /** 화면이 다시 보일 때마다 호출한다. 못 찾은 장소가 없으면 아무것도 검색하지 않는다. */
+    fun refreshPlaceLocations() {
+        locateRequests.update { it + 1 }
     }
 
     // collectLatest라 다음 글자가 들어오면 기다리던 검색은 취소된다(디바운스).
@@ -101,8 +125,9 @@ class HomeViewModel @Inject constructor(
             currentLocation,
             folderPickerForPlaceId,
             showCreateFolderSheet,
-        ) { selectedId, location, pickerFor, showCreateFolder ->
-            ViewState(selectedId, location, pickerFor, showCreateFolder)
+            placeLocator.lookups,
+        ) { selectedId, location, pickerFor, showCreateFolder, lookups ->
+            ViewState(selectedId, location, pickerFor, showCreateFolder, lookups)
         }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -111,7 +136,7 @@ class HomeViewModel @Inject constructor(
         folderRepository.observeAll(),
         folderFilter,
         viewState,
-    ) { places, query, folders, filter, (selectedPlaceId, currentLocation, folderPickerForPlaceId, showCreateFolder) ->
+    ) { places, query, folders, filter, (selectedPlaceId, currentLocation, folderPickerForPlaceId, showCreateFolder, lookups) ->
         val folderFiltered = when (filter) {
             FolderFilter.All -> places
             FolderFilter.Unclassified -> places.filter { it.folderId == null }
@@ -123,9 +148,9 @@ class HomeViewModel @Inject constructor(
         } else {
             // 검색은 보고 있던 폴더와 상관없이 저장한 가게 전체에서 찾는다.
             places.filter { place ->
-                place.name.orEmpty().contains(trimmedQuery, ignoreCase = true) ||
-                    place.category.orEmpty().contains(trimmedQuery, ignoreCase = true) ||
-                    place.address.orEmpty().contains(trimmedQuery, ignoreCase = true)
+                val found = (lookups[place.id] as? PlaceLookup.Found)?.candidate
+                listOfNotNull(place.name, place.region, found?.name, found?.category, found?.address, found?.lotAddress)
+                    .any { it.contains(trimmedQuery, ignoreCase = true) }
             }
         }
         val foldersById = folders.associateBy { it.id }
@@ -140,7 +165,11 @@ class HomeViewModel @Inject constructor(
 
         HomeUiState(
             places = placesWithPosts.map { (place, posts) ->
-                place.toHomePlace(posts.firstNotNullOfOrNull { it.thumbnailUrl }, foldersById[place.folderId])
+                place.toHomePlace(
+                    thumbnailUrl = posts.firstNotNullOfOrNull { it.thumbnailUrl },
+                    folder = foldersById[place.folderId],
+                    lookup = lookups[place.id],
+                )
             },
             folders = folders,
             folderFilter = filter,
@@ -264,23 +293,9 @@ class HomeViewModel @Inject constructor(
     /** 게시물 없이 검색 결과를 바로 저장하고 상세를 연다 — 폴더·메모를 이어서 정할 수 있게. */
     fun onSaveNewPlace(candidate: PlaceCandidate) {
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val placeId = placeRepository.save(
-                PlaceEntity(
-                    id = UUID.randomUUID().toString(),
-                    name = candidate.name,
-                    address = candidate.address,
-                    latitude = candidate.latitude,
-                    longitude = candidate.longitude,
-                    kakaoPlaceId = candidate.kakaoPlaceId,
-                    category = candidate.category,
-                    memo = null,
-                    status = ResolveStatus.RESOLVED,
-                    createdAt = now,
-                    resolvedAt = now,
-                    folderId = null,
-                )
-            )
+            // 이름으로는 사용자가 입력한 검색어를 저장한다(카카오 상호는 저장할 수 없다).
+            val placeId = placeRepository.save(PlaceEntity.resolved(candidate, name = candidate.query, region = null))
+            placeLocator.remember(placeId, candidate)
             showPlace(placeId)
             _toastMessages.trySend("${candidate.name} 저장했어요")
         }
@@ -296,21 +311,32 @@ private data class ViewState(
     val currentLocation: GeoPoint?,
     val folderPickerForPlaceId: String?,
     val showCreateFolderSheet: Boolean,
+    val lookups: Map<String, PlaceLookup>,
 )
 
-private fun PlaceEntity.toHomePlace(thumbnailUrl: String?, folder: FolderEntity?) = HomePlace(
-    id = id,
-    name = name ?: "이름 없는 장소",
-    category = category.orEmpty(),
-    address = address.orEmpty(),
-    latitude = latitude,
-    longitude = longitude,
-    thumbnailUrl = thumbnailUrl,
-    folderId = folderId,
-    folderName = folder?.name,
-    folderColor = folder?.color ?: FolderVisuals.UNCLASSIFIED_COLOR,
-    memo = memo.orEmpty(),
-)
+private fun PlaceEntity.toHomePlace(thumbnailUrl: String?, folder: FolderEntity?, lookup: PlaceLookup?): HomePlace {
+    val found = (lookup as? PlaceLookup.Found)?.candidate
+    return HomePlace(
+        id = id,
+        name = found?.name ?: name ?: "이름 없는 장소",
+        category = found?.category.orEmpty(),
+        address = found?.address ?: region.orEmpty(),
+        latitude = found?.latitude,
+        longitude = found?.longitude,
+        locationStatus = when (lookup) {
+            null -> LocationStatus.LOADING
+            is PlaceLookup.Found -> LocationStatus.FOUND
+            PlaceLookup.NotFound -> LocationStatus.NOT_FOUND
+            PlaceLookup.Failed -> LocationStatus.FAILED
+        },
+        kakaoPlaceId = kakaoPlaceId,
+        thumbnailUrl = thumbnailUrl,
+        folderId = folderId,
+        folderName = folder?.name,
+        folderColor = folder?.color ?: FolderVisuals.UNCLASSIFIED_COLOR,
+        memo = memo.orEmpty(),
+    )
+}
 
 private fun SavedPostEntity.toHomePlacePost() = HomePlacePost(
     id = id,

@@ -12,6 +12,9 @@ sealed interface FolderFilter {
     data class ByFolder(val folderId: String) : FolderFilter
 }
 
+/** 저장한 장소의 위치를 카카오에서 다시 찾은 상태. */
+enum class LocationStatus { LOADING, FOUND, NOT_FOUND, FAILED }
+
 data class HomePlace(
     val id: String,
     val name: String,
@@ -19,6 +22,8 @@ data class HomePlace(
     val address: String,
     val latitude: Double?,
     val longitude: Double?,
+    val locationStatus: LocationStatus = LocationStatus.FOUND,
+    val kakaoPlaceId: String? = null,
     val thumbnailUrl: String? = null,
     val folderId: String? = null,
     val folderName: String? = null,

@@ -1,7 +1,7 @@
 package com.github.chsssssss.eonje.di
 
 import com.github.chsssssss.eonje.data.repository.CaptionParsingRepositoryImpl
-import com.github.chsssssss.eonje.data.repository.ExtractedCandidateRepositoryImpl
+import com.github.chsssssss.eonje.data.repository.ExtractedPlaceRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.FolderRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.InstagramMetaLookupRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.KakaoLocalRepositoryImpl
@@ -11,7 +11,7 @@ import com.github.chsssssss.eonje.data.repository.PlaceRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.SavedPostRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.ThemePreferenceRepositoryImpl
 import com.github.chsssssss.eonje.domain.repository.CaptionParsingRepository
-import com.github.chsssssss.eonje.domain.repository.ExtractedCandidateRepository
+import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
 import com.github.chsssssss.eonje.domain.repository.FolderRepository
 import com.github.chsssssss.eonje.domain.repository.InstagramMetaLookupRepository
 import com.github.chsssssss.eonje.domain.repository.KakaoLocalRepository
@@ -49,7 +49,7 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindExtractedCandidateRepository(impl: ExtractedCandidateRepositoryImpl): ExtractedCandidateRepository
+    abstract fun bindExtractedPlaceRepository(impl: ExtractedPlaceRepositoryImpl): ExtractedPlaceRepository
 
     @Binds
     @Singleton

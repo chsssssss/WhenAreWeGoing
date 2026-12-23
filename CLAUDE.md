@@ -86,12 +86,10 @@ data class SavedPostEntity(
 @Entity(tableName = "places")
 data class PlaceEntity(
     @PrimaryKey val id: String,
-    val name: String?,
-    val address: String?,
-    val latitude: Double?,
-    val longitude: Double?,
+    val name: String?,         // 캡션에서 뽑은 이름이나 사용자가 입력한 검색어. 카카오 상호가 아니다
+    val region: String?,       // 캡션에서 뽑은 지역. 직접 추가한 장소는 null
+    val searchQuery: String?,  // 이 장소를 다시 찾을 검색어. null이면 이름이 아직 카카오 상호인 v9 이전 장소
     val kakaoPlaceId: String?,
-    val category: String?,
     val memo: String?,
     val status: ResolveStatus,
     val createdAt: Long,
@@ -103,6 +101,14 @@ data class PlaceEntity(
 data class PostPlaceCrossRef(
     val postId: String,
     val placeId: String
+)
+
+@Entity(tableName = "extracted_places", primaryKeys = ["postId", "extractionIndex"])
+data class ExtractedPlaceEntity(   // NEEDS_REVIEW 게시물에서 뽑은 가게. 카카오 후보는 저장하지 않는다
+    val postId: String,
+    val extractionIndex: Int,
+    val name: String,
+    val region: String?
 )
 
 @Entity(tableName = "folders")
@@ -128,6 +134,16 @@ enum class UnresolvedReason {
 ```
 
 인덱스: `SavedPostEntity.shortcode`, `PlaceEntity.kakaoPlaceId`, `PlaceEntity.folderId`
+
+### 카카오 로컬 API 응답은 저장하지 않는다
+
+카카오는 로컬 API로 받은 상호·주소·좌표·업종 저장을 허용하지 않는다. 장소 ID와 place_url만 저장할 수 있다([데브톡 답변](https://devtalk.kakao.com/t/api-id-place-url/153123), [FAQ](https://devtalk.kakao.com/t/faq-api/153591)). 그래서:
+
+- DB·파일·SharedPreferences·알림·위젯·로그·서버 어디에도 `PlaceCandidate`의 값을 남기지 않는다. 예외는 `kakaoPlaceId`와 `query`(우리가 보낸 검색어)뿐이다. 다른 회사 API나 AI에 넘기는 것도 안 된다
+- 장소는 `PlaceEntity.resolved(candidate, name, region)`로 만들고, `name`·`region`에는 캡션에서 뽑은 값이나 사용자가 입력한 값만 넣는다
+- 화면에 보일 상호·주소·좌표는 `PlaceLocator`가 앱을 여는 동안 `searchQuery` → "지역 이름" → 이름 순으로 다시 검색해 장소 ID가 같은 결과를 메모리에만 들고 있는다. 앱을 떠난 지 10분이 지나거나 끝나면 버린다(`MainActivity`)
+- 오프라인이면 저장해둔 이름과 지역만 보인다
+- 예전 장소의 카카오 상호는 `LegacyPlaceCleaner`가 연결된 캡션의 표기로 바꾼다. 바꾼 이름으로 같은 장소가 검색될 때만 바꾸므로, 캡션에 이름이 없거나 직접 추가한 장소는 카카오 상호가 남아 있다(`searchQuery`가 null)
 
 ## 화면 구성
 
@@ -178,7 +194,7 @@ enum class UnresolvedReason {
    c. 두 경로 모두 `@Generable` 구조화 출력으로 `[{상호명, 지역, 메뉴}]` 배열 응답 받기
    d. Gemini의 일시 오류(`ServerException` — 5xx·App Check 토큰 거부 포함, `QuotaExceededException`, `RequestTimeoutException`)는 `IOException`으로 감싸 재시도 대상으로 넘긴다. API 키 오류·서비스 비활성화 등 영구 오류만 바로 `PLACE_NOT_FOUND`로 종결
 5. 결과 없으면 2차 파싱: 캡션 + 대표 이미지 함께 전달. 이미지 입력은 온디바이스보다 Firebase AI Logic(Gemini) 경로가 안정적 — 비전은 클라우드 우선
-6. 각 항목 카카오 로컬 검색 (클라이언트에서 직접 호출, 앱 서명 기반 키 제한)
+6. 각 항목 카카오 로컬 검색 (`SearchExtractedPlaceUseCase`, 클라이언트에서 직접 호출, 앱 서명 기반 키 제한). 후보는 저장하지 않고 뽑은 이름·지역만 `extracted_places`에 둔다 — 정리 화면이 열릴 때 같은 방식으로 다시 검색한다
 7. 상태 결정:
    - 추출 1건 + 검색 1건 → 자동 확정 (RESOLVED)
    - 추출 2건 이상 → 무조건 NEEDS_REVIEW (다중 모드)
@@ -224,7 +240,7 @@ enum class UnresolvedReason {
 |---|---|---|
 | 계정명·캡션 조회 (F2) | Firebase Cloud Function `fetchInstagramMeta`(App Check 필수) → Apify `apify/instagram-scraper` 액터. 실패하면 WorkManager가 재시도하고, 그래도 안 되면 UNRESOLVED로 조용히 종료 | Apify 무료 티어 월 $5 크레딧 ≈ 1,850건, 그 이상은 건당 $0.0027 (2026-09 기준). 캐시 없이 공유할 때마다 호출됨 |
 | 캡션 파싱 (F2) | ML Kit GenAI(Gemini Nano) 온디바이스 우선, 미지원 기기는 Firebase AI Logic으로 Gemini Flash 무료 티어 호출 (App Check 필수, Gemini 전용 프로젝트) | 0원. 온디바이스는 추론 자체가 기기에서 일어나 무제한. 무료 티어는 분당 15회·일일 1500회(2026년 9월 기준) — 앱 전체 합산 |
-| 카카오 로컬 검색 | 클라이언트에서 REST API 직접 호출, 카카오 개발자 콘솔에서 앱 서명(SHA) 기반 키 제한 설정 | 카카오 무료 쿼터 내 |
+| 카카오 로컬 검색 | 클라이언트에서 REST API 직접 호출, 카카오 개발자 콘솔에서 앱 서명(SHA) 기반 키 제한 설정. 앱을 열 때 저장한 장소마다 1~3회 호출한다 | 하루 100,000건까지 무료(앱 전체 합산), 초과 시 건당 2원 (2026-12 기준) |
 | Cloud Functions(Apify 게이트웨이) 인프라 | Cloud Run 2세대 위에서 실행. `wherewegoing-a5493`은 Secret Manager(Apify 토큰 보관)를 쓰려고 Blaze로 전환함 | Blaze 무료 티어: 월 200만 건 호출, 40만 GB-초, 5GB 아웃바운드까지 무료. 컨테이너 이미지는 배포 시 1일 뒤 자동 삭제 정책으로 스토리지 비용 억제 |
 
 **API 키를 앱에 직접 내장하지 않는 이유** — APK는 디컴파일 가능해서, 내장된 키는 노출되면 누구나 그 키로 무제한 요청을 보낼 수 있고 비용은 키 소유자에게 청구된다. Firebase AI Logic은 이 문제를 게이트웨이 구조로 해결해서, 서버를 직접 짜지 않아도 클라이언트에서 안전하게 Gemini를 호출할 수 있다. 카카오는 앱 서명 기반 키 제한으로, Apify 토큰은 Firebase Cloud Function(Secret Manager) 뒤에 숨겨서 같은 문제를 해결한다.
@@ -380,12 +396,21 @@ enum class UnresolvedReason {
 - DB 스키마 변경 없음(v9 유지)
 - **미확인**: 실기기·에뮬레이터 실행. 특히 카카오맵 마커와 지도 여백, 시트 드래그, 키보드, 위젯, 스플래시
 
+### 12단계 — 카카오 장소 정보 저장 제거
+
+- [x] DB v10(`MIGRATION_9_10`): `places`의 주소·좌표·업종 삭제, `region`·`searchQuery` 추가, `extracted_candidates`를 `extracted_places`로 교체
+- [x] 앱을 열 때 `PlaceLocator`로 다시 검색해 지도·목록·상세에 표시. 못 찾은 장소는 길찾기 대신 카카오맵 가게 페이지를 연다
+- [x] 정리 화면 후보를 열 때마다 다시 검색
+- [x] 위젯·저장 알림은 저장해둔 이름과 지역만 사용
+- [ ] 여러 장소를 한꺼번에 다시 검색해도 되는지 카카오 데브톡에 문의
+- **미확인**: 실기기·에뮬레이터 실행, 기존 설치본에서 업데이트
+
 ## 코딩 컨벤션
 
 - 각 화면은 단일 UiState data class를 StateFlow로 노출
 - 이벤트성 처리(토스트, 네비게이션)는 Channel 또는 SharedFlow로 분리
 - Repository는 domain 레이어에 인터페이스, data 레이어에 구현체
 - 모든 네트워크/DB 작업은 코루틴. UI 레이어에서 직접 호출 금지
-- **Room 스키마 변경 시 반드시 마이그레이션 추가** — 1.0 출시 기준 스키마는 v9(`app/schemas/.../9.json`, git 관리). 파괴적 마이그레이션(`fallbackToDestructiveMigration`)은 제거했으므로, `version`을 올리고 `Migration`/`AutoMigration`을 빠뜨리면 앱 시작 시 크래시로 드러난다(데이터를 조용히 지우지 않게 하려는 의도)
+- **Room 스키마 변경 시 반드시 마이그레이션 추가** — 1.0 출시 기준 스키마는 v9, 현재는 v10(`app/schemas/`, git 관리, 마이그레이션은 `data/local/Migrations.kt`). 파괴적 마이그레이션(`fallbackToDestructiveMigration`)은 제거했으므로, `version`을 올리고 `Migration`/`AutoMigration`을 빠뜨리면 앱 시작 시 크래시로 드러난다(데이터를 조용히 지우지 않게 하려는 의도)
 - **릴리스 로그에 URL·캡션·가게 이름을 남기지 않는다** — OkHttp `HttpLoggingInterceptor`는 `BuildConfig.DEBUG`일 때만 붙인다(BASIC도 요청 URL 전체, 즉 카카오 검색어를 남김)
 - **광고 ID 권한은 매니페스트에서 제거해둔 상태** — Firebase Analytics가 `AD_ID`/`ACCESS_ADSERVICES_*` 권한을 자동 추가하므로 `tools:node="remove"`로 빼고 `google_analytics_adid_collection_enabled=false`로 수집도 끈다. Play Console 광고 ID 신고는 "사용 안 함"과 일치해야 한다
