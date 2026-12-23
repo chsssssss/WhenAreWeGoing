@@ -8,6 +8,7 @@ import com.github.chsssssss.eonje.data.local.PlaceEntity
 import com.github.chsssssss.eonje.data.local.isCapture
 import com.github.chsssssss.eonje.domain.model.PlaceCandidate
 import com.github.chsssssss.eonje.domain.model.ResolveStatus
+import com.github.chsssssss.eonje.domain.repository.CaptureConsentRepository
 import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
 import com.github.chsssssss.eonje.domain.repository.FolderRepository
 import com.github.chsssssss.eonje.domain.repository.KakaoLocalRepository
@@ -53,6 +54,7 @@ class ResolveViewModel @Inject constructor(
     private val folderRepository: FolderRepository,
     private val postMatchScheduler: PostMatchScheduler,
     private val outcomeStore: PostOutcomeStore,
+    private val captureConsent: CaptureConsentRepository,
     private val analytics: FirebaseAnalytics,
 ) : ViewModel() {
 
@@ -76,7 +78,9 @@ class ResolveViewModel @Inject constructor(
                     thumbnailUrl = post?.thumbnailUrl,
                     isCapture = post?.isCapture == true,
                     postTitle = captionPreview(post?.caption),
-                    canRetry = post?.status == ResolveStatus.UNRESOLVED,
+                    // 동의가 없는 캡처는 정리함의 "다시 찾기"에서 동의부터 받는다.
+                    canRetry = post?.status == ResolveStatus.UNRESOLVED &&
+                        (!post.isCapture || captureConsent.isAgreed.value),
                     subtitle = post?.let { p -> RelativeTimeFormatter.format(p.createdAt) + " 저장" }.orEmpty(),
                     isLoadingPost = false,
                     isMultiMode = isMulti,

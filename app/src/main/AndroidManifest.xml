@@ -65,6 +65,7 @@
         <activity
             android:name=".share.ShareReceiverActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@style/Theme.Eonje.Transparent">

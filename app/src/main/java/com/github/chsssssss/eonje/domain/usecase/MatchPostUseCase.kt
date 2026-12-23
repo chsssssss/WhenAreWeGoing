@@ -13,6 +13,7 @@ import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.model.UnresolvedReason
 import com.github.chsssssss.eonje.domain.notification.PlaceSavedNotifier
 import com.github.chsssssss.eonje.domain.repository.CaptionParsingRepository
+import com.github.chsssssss.eonje.domain.repository.CaptureConsentRepository
 import com.github.chsssssss.eonje.domain.repository.InstagramMetaLookupRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import com.github.chsssssss.eonje.domain.util.isSamePlaceName
@@ -42,6 +43,7 @@ class MatchPostUseCase @Inject constructor(
     private val outcomeStore: PostOutcomeStore,
     private val thumbnailStore: ThumbnailStore,
     private val notifier: PlaceSavedNotifier,
+    private val captureConsent: CaptureConsentRepository,
     private val analytics: FirebaseAnalytics,
 ) {
     suspend operator fun invoke(postId: String): MatchPostResult {
@@ -59,6 +61,8 @@ class MatchPostUseCase @Inject constructor(
         val post = savedPostRepository.findById(postId) ?: return MatchPostResult.Done
         // 기다리는 사이 사용자가 직접 확정했으면 더 할 일이 없다. 매칭 도중에 확정한 경우는 PostOutcomeStore가 막는다.
         if (post.status != ResolveStatus.PENDING) return MatchPostResult.Done
+        // 예약해둔 사이 동의를 거둘 수 있으므로 이미지를 보내기 직전에 확인한다. PENDING으로 두면 정리함에서 다시 시작할 수 있다.
+        if (post.isCapture && !captureConsent.isAgreed.value) return MatchPostResult.Done
 
         val parsed = when (val outcome = if (post.isCapture) parseCapture(post) else parseLinkedPost(post)) {
             is ParseOutcome.Stopped -> return outcome.result

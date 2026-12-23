@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.github.chsssssss.eonje.domain.model.ThemeMode
 
 private fun colorSchemeFrom(palette: EonjePalette, dark: Boolean): ColorScheme {
     return if (dark) {
@@ -61,6 +62,14 @@ private fun colorSchemeFrom(palette: EonjePalette, dark: Boolean): ColorScheme {
 /** 앱과 같은 Material 3 색 체계 — 홈 화면 위젯(Glance)도 이걸로 라이트/다크 색을 맞춘다. */
 fun eonjeColorScheme(dark: Boolean): ColorScheme =
     colorSchemeFrom(if (dark) EonjeDarkPalette else EonjeLightPalette, dark)
+
+/** 사용자가 고른 화면 테마가 지금 다크로 보여야 하는지. */
+@Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
 
 @Composable
 fun EonjeTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {

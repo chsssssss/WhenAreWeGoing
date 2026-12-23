@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +36,6 @@ import androidx.work.WorkManager
 import androidx.lifecycle.lifecycleScope
 import com.github.chsssssss.eonje.data.analytics.Events
 import com.github.chsssssss.eonje.data.worker.ThumbnailMaintenanceWorker
-import com.github.chsssssss.eonje.domain.model.ThemeMode
 import com.github.chsssssss.eonje.domain.repository.ThemePreferenceRepository
 import com.github.chsssssss.eonje.domain.usecase.PlaceLocator
 import com.github.chsssssss.eonje.ui.components.BottomNavBar
@@ -47,6 +45,7 @@ import com.github.chsssssss.eonje.ui.navigation.EonjeDestinations
 import com.github.chsssssss.eonje.ui.navigation.EonjeNavHost
 import com.github.chsssssss.eonje.ui.theme.EonjeColors
 import com.github.chsssssss.eonje.ui.theme.EonjeTheme
+import com.github.chsssssss.eonje.ui.theme.isDark
 import com.github.chsssssss.eonje.widget.TodayPlaceWidget
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.logEvent
@@ -87,11 +86,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) ThumbnailMaintenanceWorker.enqueue(WorkManager.getInstance(applicationContext))
         setContent {
             val themeMode by themePreferenceRepository.themeMode.collectAsState()
-            val darkTheme = when (themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-            }
+            val darkTheme = themeMode.isDark()
             // 앱 테마 설정이 시스템과 다를 수 있어서, 상태바·내비게이션 바 아이콘 색을 앱 테마에 맞춘다.
             LaunchedEffect(darkTheme) {
                 val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }

@@ -9,6 +9,7 @@ import com.github.chsssssss.eonje.data.local.isCapture
 import com.github.chsssssss.eonje.data.worker.CaptionParsingWorker
 import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.model.UnresolvedReason
+import com.github.chsssssss.eonje.domain.repository.CaptureConsentRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import com.github.chsssssss.eonje.domain.usecase.PostMatchScheduler
 import com.github.chsssssss.eonje.domain.usecase.PostOutcomeStore
@@ -33,11 +34,13 @@ class InboxViewModel @Inject constructor(
     private val repository: SavedPostRepository,
     private val postMatchScheduler: PostMatchScheduler,
     private val outcomeStore: PostOutcomeStore,
+    private val captureConsent: CaptureConsentRepository,
     workManager: WorkManager,
 ) : ViewModel() {
 
     private val showCleanupDialog = MutableStateFlow(false)
     private val pendingDeleteId = MutableStateFlow<String?>(null)
+    private val consentPostId = MutableStateFlow<String?>(null)
 
     // 게시물별 CaptionParsingWorker가 아직 안 끝났으면 그 postId가 여기 들어있다 — 정리함에서 "찾는 중" 표시용.
     private val processingPostIds = workManager
@@ -49,7 +52,8 @@ class InboxViewModel @Inject constructor(
         showCleanupDialog,
         pendingDeleteId,
         processingPostIds,
-    ) { posts, showDialog, deleteId, processingIds ->
+        consentPostId,
+    ) { posts, showDialog, deleteId, processingIds, consentId ->
         val staleThreshold = System.currentTimeMillis() - STALE_THRESHOLD_MILLIS
         InboxUiState(
             items = posts.map { it.toInboxItem(isProcessing = it.id in processingIds) },
@@ -57,6 +61,7 @@ class InboxViewModel @Inject constructor(
             staleItemIds = posts.filter { it.createdAt < staleThreshold }.map { it.id },
             showCleanupDialog = showDialog,
             pendingDeleteId = deleteId,
+            consentPostId = consentId,
         )
     }
         .stateIn(
@@ -67,7 +72,23 @@ class InboxViewModel @Inject constructor(
 
     /** 못 찾은 게시물을 처음부터 다시 찾는다. 카드는 "찾는 중" 묶음으로 옮겨간다. */
     fun onRetry(postId: String) {
+        val isCapture = uiState.value.items.any { it.id == postId && it.isCapture }
+        if (isCapture && !captureConsent.isAgreed.value) {
+            consentPostId.update { postId }
+            return
+        }
         viewModelScope.launch { postMatchScheduler.retry(postId) }
+    }
+
+    fun onConsentAgreed() {
+        val postId = consentPostId.value ?: return
+        consentPostId.update { null }
+        captureConsent.setAgreed(true)
+        onRetry(postId)
+    }
+
+    fun onConsentDeclined() {
+        consentPostId.update { null }
     }
 
     fun onCleanupStaleClick() {
@@ -116,6 +137,7 @@ class InboxViewModel @Inject constructor(
         state = when {
             isProcessing -> InboxItemState.SEARCHING
             status == ResolveStatus.NEEDS_REVIEW -> InboxItemState.NEEDS_CHOICE
+            isCapture && status == ResolveStatus.PENDING -> InboxItemState.NOT_STARTED
             else -> InboxItemState.NOT_FOUND
         },
         extractedCount = extractedCount,

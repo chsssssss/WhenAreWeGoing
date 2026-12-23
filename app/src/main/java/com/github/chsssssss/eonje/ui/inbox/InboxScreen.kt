@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.github.chsssssss.eonje.ui.components.CaptureConsentDialog
 import com.github.chsssssss.eonje.ui.components.ConfirmDeleteDialog
 import com.github.chsssssss.eonje.ui.components.PlaceholderImage
 import com.github.chsssssss.eonje.ui.components.SecondaryButton
@@ -70,6 +71,10 @@ fun InboxScreen(
             onConfirm = viewModel::onConfirmCleanup,
             onDismiss = viewModel::onDismissCleanupDialog,
         )
+    }
+
+    if (uiState.consentPostId != null) {
+        CaptureConsentDialog(onAgree = viewModel::onConsentAgreed, onDecline = viewModel::onConsentDeclined)
     }
 
     if (uiState.pendingDeleteId != null) {
@@ -142,6 +147,7 @@ private fun SectionHeader(state: InboxItemState, count: Int) {
     val title = when (state) {
         InboxItemState.NEEDS_CHOICE -> "골라주세요"
         InboxItemState.NOT_FOUND -> "가게를 못 찾았어요"
+        InboxItemState.NOT_STARTED -> "아직 찾지 않은 캡처"
         InboxItemState.SEARCHING -> "찾는 중"
     }
     Row(
@@ -237,9 +243,9 @@ private fun InboxRow(item: InboxItem, onClick: () -> Unit, onRetry: () -> Unit, 
                 color = EonjeColors.textMuted,
                 modifier = Modifier.padding(top = 2.dp),
             )
-            if (item.state == InboxItemState.NOT_FOUND) {
+            if (item.state == InboxItemState.NOT_FOUND || item.state == InboxItemState.NOT_STARTED) {
                 Row(modifier = Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(text = "다시 찾기", onClick = onRetry, height = 40.dp)
+                    SecondaryButton(text = if (item.state == InboxItemState.NOT_FOUND) "다시 찾기" else "가게 찾기", onClick = onRetry, height = 40.dp)
                     SecondaryButton(text = "직접 검색", onClick = onClick, height = 40.dp)
                 }
             }
@@ -259,6 +265,7 @@ private fun InboxItem.description(): String = when (state) {
     // 가게가 하나만 나왔는데 여기 있으면 같은 이름의 후보 중에서 골라야 하는 경우다.
     InboxItemState.NEEDS_CHOICE -> if (extractedCount > 1) "가게 ${extractedCount}곳 · $relativeTime" else "후보 확인 · $relativeTime"
     InboxItemState.NOT_FOUND -> if (isNetworkError) "연결이 원활하지 않았어요 · $relativeTime" else relativeTime
+    InboxItemState.NOT_STARTED -> relativeTime
     InboxItemState.SEARCHING -> "찾으면 알림으로 알려드릴게요"
 }
 

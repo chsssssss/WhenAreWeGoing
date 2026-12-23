@@ -1,6 +1,7 @@
 package com.github.chsssssss.eonje.di
 
 import com.github.chsssssss.eonje.data.repository.CaptionParsingRepositoryImpl
+import com.github.chsssssss.eonje.data.repository.CaptureConsentRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.ExtractedPlaceRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.FolderRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.InstagramMetaLookupRepositoryImpl
@@ -11,6 +12,7 @@ import com.github.chsssssss.eonje.data.repository.PlaceRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.SavedPostRepositoryImpl
 import com.github.chsssssss.eonje.data.repository.ThemePreferenceRepositoryImpl
 import com.github.chsssssss.eonje.domain.repository.CaptionParsingRepository
+import com.github.chsssssss.eonje.domain.repository.CaptureConsentRepository
 import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
 import com.github.chsssssss.eonje.domain.repository.FolderRepository
 import com.github.chsssssss.eonje.domain.repository.InstagramMetaLookupRepository
@@ -80,6 +82,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindOnboardingRepository(impl: OnboardingRepositoryImpl): OnboardingRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCaptureConsentRepository(impl: CaptureConsentRepositoryImpl): CaptureConsentRepository
 
     @Binds
     abstract fun bindMatchQueue(impl: PostMatchScheduler): MatchQueue

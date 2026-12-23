@@ -149,7 +149,7 @@ enum class UnresolvedReason {
 
 | 화면 | 역할 |
 |---|---|
-| ShareReceiverActivity | UI 없음. 인텐트 수신 → 토스트 → finish() |
+| ShareReceiverActivity | UI 없음. 인텐트 수신 → 토스트 → finish(). 캡처를 공유했는데 아직 동의하지 않았을 때만 동의 다이얼로그를 띄운다 |
 | HomeScreen | 지도 + 커스텀 바텀시트(목록/상세 모드). 장소 상세는 별도 화면이 아니라 이 시트의 상세 모드로 통합돼 있다(과거 PlaceDetailScreen은 삭제됨) |
 | InboxScreen(정리함) | 미확정 게시물을 "골라주세요" / "가게를 못 찾았어요" / "찾는 중"으로 묶어 보여준다. 못 찾은 게시물엔 [다시 찾기][직접 검색] |
 | ResolveScreen | 단일/다중 모드. 위쪽 원본(열기 가능), 아래쪽 검색 또는 후보. 다중 모드에서도 후보가 없으면 직접 검색하거나 가게를 추가할 수 있다. 폴더 선택(선택사항, 다중 모드는 일괄 배정) |
@@ -183,6 +183,7 @@ enum class UnresolvedReason {
 - **캡처 이미지**(`image/*` 한 장)도 받는다 — 비공개 게시물처럼 링크로 읽을 수 없는 경우용. `SaveSharedCaptureUseCase`가 이미지를 `files/thumbnails`에 복사한 뒤 토스트를 띄우고 닫는다(읽기 권한이 액티비티와 함께 사라지기 때문). 스키마 변경 없이 `instagramUrl`이 빈 문자열이면 캡처다(`SavedPostEntity.isCapture`)
   - 게시물 ID를 이미지 내용으로 만들어서 같은 캡처를 다시 공유하면 중복 저장되지 않는다
   - 캡처는 글자를 읽어야 해서 썸네일(800px)보다 크게(긴 변 1600px 이상, `ThumbnailPolicy.captureLongSide`) 저장하고 1회 정리에서도 뺀다
+  - **동의하기 전에는 캡처를 Gemini로 보내지 않는다** — 저장을 먼저 끝낸 뒤 같은 액티비티에서 `CaptureConsentDialog`로 묻는다(UI가 뜨는 유일한 경우). 동의 여부는 `CaptureConsentRepository`에 있고, `MatchPostUseCase`가 보내기 직전에 다시 확인한다. 동의하지 않은 캡처는 PENDING으로 남아 정리함 "아직 찾지 않은 캡처"에 보인다. 설정에서 언제든 끌 수 있다
   - 게시물 행을 먼저 저장하고 파일을 옮긴다. 순서를 바꾸면 고아 정리가 새 파일을 지울 수 있다
 
 ### F2. 장소 추출 및 매칭 (WorkManager)
@@ -417,8 +418,9 @@ enum class UnresolvedReason {
 - [x] 캡처 이미지를 공유받아 가게를 찾는다(F1·F2의 캡처 항목 참고). 링크가 없으므로 "원본 보기" 대신 `CaptureViewer`로 이미지를 보여준다
 - [x] `share_received`·`post_unresolved`에 `post_type=capture`
 - [ ] 출시 전: 개인정보처리방침과 Play Console 데이터 안전에 "사용자가 공유한 이미지를 Google Gemini로 보냄"을 반영. Gemini 무료 티어는 보낸 내용을 Google 제품 개선에 쓰고 사람이 검토할 수 있으며, 개인정보를 보내지 말라고 [약관](https://ai.google.dev/gemini-api/terms)에 적혀 있다
+- [x] 캡처를 Google로 보내기 전 동의(공유 직후·정리함·설정 토글). 문구를 바꾸면 개인정보처리방침도 함께 맞춘다
 - 일부러 뺀 것: 여러 장 한꺼번에 공유
-- **미확인**: 실기기·에뮬레이터 실행, 실제 캡처로 인식률
+- **미확인**: 실기기·에뮬레이터 실행(동의 다이얼로그 포함), 실제 캡처로 인식률
 
 ## 코딩 컨벤션
 

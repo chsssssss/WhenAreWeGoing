@@ -6,14 +6,26 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.github.chsssssss.eonje.data.analytics.Events
+import com.github.chsssssss.eonje.domain.repository.CaptureConsentRepository
 import com.github.chsssssss.eonje.domain.repository.OnboardingRepository
+import com.github.chsssssss.eonje.domain.repository.ThemePreferenceRepository
+import com.github.chsssssss.eonje.domain.usecase.MatchQueue
 import com.github.chsssssss.eonje.domain.usecase.SaveSharedCaptureResult
 import com.github.chsssssss.eonje.domain.usecase.SaveSharedCaptureUseCase
 import com.github.chsssssss.eonje.domain.usecase.SaveSharedPostResult
 import com.github.chsssssss.eonje.domain.usecase.SaveSharedPostUseCase
+import com.github.chsssssss.eonje.ui.components.CaptureConsentDialog
+import com.github.chsssssss.eonje.ui.theme.EonjeTheme
+import com.github.chsssssss.eonje.ui.theme.isDark
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.logEvent
 import dagger.hilt.android.AndroidEntryPoint
@@ -38,6 +50,15 @@ class ShareReceiverActivity : ComponentActivity() {
 
     @Inject
     lateinit var onboardingRepository: OnboardingRepository
+
+    @Inject
+    lateinit var captureConsent: CaptureConsentRepository
+
+    @Inject
+    lateinit var matchQueue: MatchQueue
+
+    @Inject
+    lateinit var themePreferenceRepository: ThemePreferenceRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,14 +102,15 @@ class ShareReceiverActivity : ComponentActivity() {
     private fun saveCapture() {
         val imageUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         lifecycleScope.launch {
-            withContext(NonCancellable) {
+            val consentPostId = withContext(NonCancellable) {
                 val result = saveSharedCaptureUseCase { readableImage(imageUri) }
-                if (result == SaveSharedCaptureResult.Saved) {
+                if (result == SaveSharedCaptureResult.Saved || (result as? SaveSharedCaptureResult.NeedsConsent)?.isNew == true) {
                     analytics.logEvent(Events.SHARE_RECEIVED) {
                         param(Events.Param.POST_TYPE, Events.PostType.CAPTURE)
                     }
                     logFirstShareAfterOnboarding()
                 }
+                if (result is SaveSharedCaptureResult.NeedsConsent) return@withContext result.postId
                 showToast(
                     when (result) {
                         SaveSharedCaptureResult.Saved -> "저장했어요. 캡처에서 가게를 찾아볼게요"
@@ -98,6 +120,38 @@ class ShareReceiverActivity : ComponentActivity() {
                     }
                 )
                 finish()
+                null
+            }
+            if (consentPostId != null) askConsent(consentPostId)
+        }
+    }
+
+    /**
+     * 캡처를 저장한 뒤 이미지를 Google로 보내도 되는지 묻는다. 대답하지 않고 떠나면 보내지 않고,
+     * 캡처는 정리함에 남아서 거기서 다시 찾을 수 있다.
+     */
+    private fun askConsent(postId: String) {
+        setContent {
+            val themeMode by themePreferenceRepository.themeMode.collectAsState()
+            var answered by remember { mutableStateOf(false) }
+            if (answered) return@setContent
+            EonjeTheme(darkTheme = themeMode.isDark()) {
+                CaptureConsentDialog(
+                    onAgree = {
+                        answered = true
+                        captureConsent.setAgreed(true)
+                        lifecycleScope.launch {
+                            withContext(NonCancellable) { matchQueue.retry(postId) }
+                            showToast("캡처에서 가게를 찾아볼게요")
+                            finish()
+                        }
+                    },
+                    onDecline = {
+                        answered = true
+                        showToast("저장했어요. 정리함에서 가게를 직접 검색할 수 있어요")
+                        finish()
+                    },
+                )
             }
         }
     }

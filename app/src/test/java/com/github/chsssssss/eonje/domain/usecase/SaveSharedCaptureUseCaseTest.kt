@@ -7,12 +7,14 @@ import com.github.chsssssss.eonje.data.local.ThumbnailPolicy
 import com.github.chsssssss.eonje.data.local.ThumbnailStore
 import com.github.chsssssss.eonje.data.local.isCapture
 import com.github.chsssssss.eonje.domain.model.ResolveStatus
+import com.github.chsssssss.eonje.domain.repository.CaptureConsentRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import java.io.File
 import java.io.InputStream
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -31,6 +33,7 @@ class SaveSharedCaptureUseCaseTest {
     private val posts = mutableMapOf<String, SavedPostEntity>()
     private val scheduled = mutableListOf<String>()
     private val retried = mutableListOf<String>()
+    private val consent = FakeCaptureConsent(agreed = true)
 
     @Test
     fun `캡처를 기기에 복사하고 찾기를 시작한다`() = runBlocking {
@@ -89,6 +92,39 @@ class SaveSharedCaptureUseCaseTest {
     }
 
     @Test
+    fun `동의하기 전에는 저장만 하고 찾기를 시작하지 않는다`() = runBlocking {
+        consent.setAgreed(false)
+        val useCase = useCase()
+
+        val first = useCase(image(1))
+        val post = posts.values.single()
+        assertEquals(SaveSharedCaptureResult.NeedsConsent(post.id, isNew = true), first)
+        assertEquals(listOf("${post.id}.jpg"), files())
+        assertEquals(SaveSharedCaptureResult.NeedsConsent(post.id, isNew = false), useCase(image(1)))
+
+        posts[post.id] = post.copy(status = ResolveStatus.UNRESOLVED)
+        assertEquals(SaveSharedCaptureResult.NeedsConsent(post.id, isNew = false), useCase(image(1)))
+
+        posts[post.id] = post.copy(status = ResolveStatus.RESOLVED)
+        assertEquals("이미 확정한 캡처는 물을 필요가 없다", SaveSharedCaptureResult.AlreadySaved, useCase(image(1)))
+
+        assertTrue(scheduled.isEmpty())
+        assertTrue(retried.isEmpty())
+    }
+
+    @Test
+    fun `동의한 뒤 다시 공유하면 미뤄둔 찾기를 시작한다`() = runBlocking {
+        consent.setAgreed(false)
+        val useCase = useCase()
+        useCase(image(1))
+        consent.setAgreed(true)
+
+        useCase(image(1))
+
+        assertEquals(listOf(posts.keys.single()), scheduled)
+    }
+
+    @Test
     fun `읽을 수 없는 이미지는 아무것도 남기지 않는다`() = runBlocking {
         val cases = mapOf<String, suspend () -> SaveSharedCaptureResult>(
             "스트림 없음" to { useCase()({ null }) },
@@ -126,10 +162,18 @@ class SaveSharedCaptureUseCaseTest {
                 retried += postId
             }
         },
+        captureConsent = consent,
     )
 
     private inline fun <reified T> unused(): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
             error("${method.name}은 이 테스트에서 부르지 않는다")
         } as T
+}
+
+internal class FakeCaptureConsent(agreed: Boolean) : CaptureConsentRepository {
+    override val isAgreed = MutableStateFlow(agreed)
+    override fun setAgreed(agreed: Boolean) {
+        isAgreed.value = agreed
+    }
 }
