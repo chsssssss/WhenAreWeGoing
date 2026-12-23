@@ -12,6 +12,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.github.chsssssss.eonje.data.analytics.Events
+import com.github.chsssssss.eonje.data.analytics.MatchFailure
+import com.github.chsssssss.eonje.data.analytics.errorName
 import com.github.chsssssss.eonje.domain.usecase.MatchPostResult
 import com.github.chsssssss.eonje.domain.usecase.MatchPostUseCase
 import dagger.assisted.Assisted
@@ -38,14 +41,14 @@ class CaptionParsingWorker @AssistedInject constructor(
             // 예상 못 한 예외(DB 오류 등)로 작업이 FAILURE로 끝나면 게시물이 PENDING에 영원히 남는다.
             // 일시적일 수 있으니 재시도로 돌리고, 한도를 넘기면 아래와 같이 UNRESOLVED로 정리한다.
             Log.w(TAG, "캡션 매칭 중 예외", e)
-            MatchPostResult.Retry
+            MatchPostResult.Retry(MatchFailure(Events.Stage.UNKNOWN, errorName(e)))
         }
         return when (result) {
             MatchPostResult.Done -> Result.success()
-            MatchPostResult.Retry -> {
+            is MatchPostResult.Retry -> {
                 if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
                     // 네트워크 없음 → 지수 백오프 재시도. 재시도 한도를 넘기면 조용히 UNRESOLVED로 넘긴다.
-                    runCatching { matchPostUseCase.markUnresolved(postId) }
+                    runCatching { matchPostUseCase.markUnresolved(postId, result.failure) }
                     Result.success()
                 } else {
                     Result.retry()

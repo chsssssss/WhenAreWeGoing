@@ -22,7 +22,7 @@ class PostMatchScheduler @Inject constructor(
         schedule(postId)
     }
 
-    /** 사용자가 직접 확정했으면 남은 자동 매칭이 결과를 덮어쓰지 않게 멈춘다. */
+    /** 사용자가 직접 확정했거나 게시물을 지웠을 때 남은 자동 매칭을 멈춘다. 이미 진행 중인 매칭은 PostOutcomeStore가 막는다. */
     fun cancel(postId: String) {
         workManager.cancelAllWorkByTag(postId)
     }

@@ -196,7 +196,9 @@ enum class UnresolvedReason {
 5. 결과 없으면 2차 파싱: 캡션 + 대표 이미지 함께 전달. 이미지 입력은 온디바이스보다 Firebase AI Logic(Gemini) 경로가 안정적 — 비전은 클라우드 우선
 6. 각 항목 카카오 로컬 검색 (`SearchExtractedPlaceUseCase`, 클라이언트에서 직접 호출, 앱 서명 기반 키 제한). 후보는 저장하지 않고 뽑은 이름·지역만 `extracted_places`에 둔다 — 정리 화면이 열릴 때 같은 방식으로 다시 검색한다
 7. 상태 결정:
-   - 추출 1건 + 검색 1건 → 자동 확정 (RESOLVED)
+   - 추출 1건 + 검색 1건 + 이름 일치(`isSamePlaceName`, 지점명 차이는 허용) → 자동 확정 (RESOLVED). 이름이 다르면 NEEDS_REVIEW
+   - 결과는 `PostOutcomeStore`로만 쓴다. 게시물이 아직 PENDING일 때만 반영되므로, 매칭 도중 사용자가 확정하거나 지운 게시물은 바뀌지 않는다
+   - 일시 오류는 `match_retry`, 못 찾고 끝나면 `post_unresolved` 이벤트에 단계(`stage`)와 원인(`error_type`)을 남긴다. 링크·캡션·가게 이름·예외 메시지는 넣지 않는다
    - 추출 2건 이상 → 무조건 NEEDS_REVIEW (다중 모드)
    - 검색 결과 다수 → NEEDS_REVIEW (후보 최대 5개)
    - 캡션 파싱·카카오 검색 실패 → UNRESOLVED(`PLACE_NOT_FOUND`)
@@ -251,7 +253,7 @@ enum class UnresolvedReason {
 
 **App Check가 필수인 이유** — Firebase AI Logic은 남용 방지를 위해 App Check로 검증된 요청만 받는다(미설치 시 `ServerException: ... you must enforce Firebase App Check`로 전부 거부됨). 프로젝트 콘솔에서 해당 API(Firebase AI Logic/Generative Language API)의 App Check 강제 적용을 별도로 켜둬야 한다 — 클라이언트 SDK 설치만으로는 부족하다. `EonjeApplication`에서 디버그 빌드는 Debug Provider, 릴리스 빌드는 Play Integrity Provider를 프로젝트별로 설치한다 — 빌드 타입별 소스셋(`src/debug`, `src/release`의 `appCheckProviderFactory()`)에서 고르고 `firebase-appcheck-debug`는 `debugImplementation`이라 릴리스엔 디버그 프로바이더 코드가 아예 들어가지 않는다. Debug Provider의 디바이스별 토큰은 각 프로젝트의 Firebase 콘솔(App Check > 앱 > 디버그 토큰 관리, 또는 `firebase appcheck:debugtokens:create`)에 등록해야 그 기기에서 호출이 통과한다 — 새 개발 기기를 쓸 때마다, 그리고 프로젝트를 하나 더 쓰게 될 때마다 필요한 일회성 작업. **토큰은 앱 데이터에 저장되므로 앱을 지웠다 다시 설치하면(예: Play 스토어 빌드를 지우고 디버그 빌드 설치) 새 토큰이 생겨 다시 등록해야 한다** — 등록 전 공유한 게시물은 `fetchInstagramMeta`가 403(`App attestation failed`)으로 거부돼 재시도 5회 후 `UNRESOLVED(NETWORK_ERROR)`로 끝난다(2026-10-31, Apify 호출 전 단계라 과금 없음). `fetchInstagramMeta` Cloud Function도 `enforceAppCheck: true`로 동일하게 보호한다. fir-gemini의 Firebase AI Logic은 App Check **재생 보호(1회용 토큰)**까지 켜져 있어서, `Firebase.ai(...)`에 `useLimitedUseAppCheckTokens = true`를 꼭 넘겨야 한다 — 빠뜨리면 일반 토큰이 "재사용된 토큰"으로 집계되며 `ServerException: Firebase App Check token is invalid`로 전부 거부된다(2026-10-17 확인).
 
-**Apify 토큰과 Cloud Function 배포** — `functions/index.js`가 Apify API 토큰을 쥐고 있어서 앱에는 절대 내장하지 않는다. 배포 전 1회 `firebase functions:secrets:set APIFY_TOKEN`으로 토큰을 등록하고, 이후 `firebase deploy --only functions`로 배포한다(둘 다 `firebase login` 후 CLI에서 직접 실행 — 에이전트가 대신 실행할 수 없다). `firebase.json`/`.firebaserc`가 프로젝트(`wherewegoing-a5493`)를 가리키도록 이미 세팅돼 있다.
+**Apify 토큰과 Cloud Function 배포** — `functions/index.js`가 Apify API 토큰을 쥐고 있어서 앱에는 절대 내장하지 않는다. 배포 전 1회 `firebase functions:secrets:set APIFY_TOKEN`으로 토큰을 등록하고, 이후 `firebase deploy --only functions`로 배포한다(둘 다 `firebase login` 후 CLI에서 직접 실행 — 에이전트가 대신 실행할 수 없다). `firebase.json`/`.firebaserc`가 프로젝트(`wherewegoing-a5493`)를 가리키도록 이미 세팅돼 있다. 런타임은 Node 24(2028-04-30 지원 종료)이고, Firebase CLI가 오래됐으면 `nodejs24`를 모르므로 먼저 업데이트한다. `maxInstances`로 동시 확장을 막아두었고, 게시물 링크가 아닌 URL은 거절한다.
 
 **Blaze 전환 시 흔한 함정** — 실제로 겪은 문제들, 순서대로:
 1. Secret Manager는 Blaze 플랜이 있어야 활성화된다 (Spark에서는 `firebase functions:secrets:set` 자체가 막힘)

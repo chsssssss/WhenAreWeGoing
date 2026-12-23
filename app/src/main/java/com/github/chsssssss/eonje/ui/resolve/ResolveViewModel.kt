@@ -14,6 +14,7 @@ import com.github.chsssssss.eonje.domain.repository.PlaceRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import com.github.chsssssss.eonje.domain.usecase.PlaceLocator
 import com.github.chsssssss.eonje.domain.usecase.PostMatchScheduler
+import com.github.chsssssss.eonje.domain.usecase.PostOutcomeStore
 import com.github.chsssssss.eonje.domain.usecase.SearchExtractedPlaceUseCase
 import com.github.chsssssss.eonje.domain.util.RelativeTimeFormatter
 import com.github.chsssssss.eonje.domain.util.captionPreview
@@ -50,6 +51,7 @@ class ResolveViewModel @Inject constructor(
     private val placeLocator: PlaceLocator,
     private val folderRepository: FolderRepository,
     private val postMatchScheduler: PostMatchScheduler,
+    private val outcomeStore: PostOutcomeStore,
     private val analytics: FirebaseAnalytics,
 ) : ViewModel() {
 
@@ -290,11 +292,11 @@ class ResolveViewModel @Inject constructor(
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             postMatchScheduler.cancel(postId)
-            val placeIds = places.map { savePlace(it) }
-            // 이미 저장돼 있던 가게도 이번에 고른 폴더로 옮긴다. 폴더를 안 골랐으면 원래 폴더를 그대로 둔다.
-            state.selectedFolderId?.let { placeRepository.assignFolderToPlaces(placeIds, it) }
-            savedPostRepository.updateStatus(postId, ResolveStatus.RESOLVED, unresolvedReason = null)
-            extractedPlaceRepository.replaceForPost(postId, emptyList())
+            outcomeStore.confirm(postId) {
+                val placeIds = places.map { savePlace(it) }
+                // 이미 저장돼 있던 가게도 이번에 고른 폴더로 옮긴다. 폴더를 안 골랐으면 원래 폴더를 그대로 둔다.
+                state.selectedFolderId?.let { placeRepository.assignFolderToPlaces(placeIds, it) }
+            }
             logSaved(state, savedCount = places.size)
 
             _uiState.update { it.copy(isSaving = false) }

@@ -10,6 +10,7 @@ import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.model.UnresolvedReason
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
 import com.github.chsssssss.eonje.domain.usecase.PostMatchScheduler
+import com.github.chsssssss.eonje.domain.usecase.PostOutcomeStore
 import com.github.chsssssss.eonje.domain.util.RelativeTimeFormatter
 import com.github.chsssssss.eonje.domain.util.captionPreview
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +31,7 @@ private val STALE_THRESHOLD_MILLIS = TimeUnit.DAYS.toMillis(30)
 class InboxViewModel @Inject constructor(
     private val repository: SavedPostRepository,
     private val postMatchScheduler: PostMatchScheduler,
+    private val outcomeStore: PostOutcomeStore,
     workManager: WorkManager,
 ) : ViewModel() {
 
@@ -79,7 +81,7 @@ class InboxViewModel @Inject constructor(
         val staleIds = uiState.value.staleItemIds
         if (staleIds.isEmpty()) return
         viewModelScope.launch {
-            repository.deleteByIds(staleIds)
+            deletePosts(staleIds)
             showCleanupDialog.update { false }
         }
     }
@@ -95,9 +97,15 @@ class InboxViewModel @Inject constructor(
     fun onConfirmDelete() {
         val postId = pendingDeleteId.value ?: return
         viewModelScope.launch {
-            repository.deleteByIds(listOf(postId))
+            deletePosts(listOf(postId))
             pendingDeleteId.update { null }
         }
+    }
+
+    // 찾는 중인 게시물을 지우면 자동 매칭도 멈춘다 — 그러지 않으면 지운 게시물의 가게가 뒤늦게 저장된다.
+    private suspend fun deletePosts(postIds: List<String>) {
+        postIds.forEach(postMatchScheduler::cancel)
+        outcomeStore.delete(postIds)
     }
 
     private fun SavedPostEntity.toInboxItem(isProcessing: Boolean) = InboxItem(
