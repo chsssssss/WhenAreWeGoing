@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -37,6 +40,7 @@ import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.github.chsssssss.eonje.BuildConfig
 import com.github.chsssssss.eonje.domain.model.ThemeMode
+import com.github.chsssssss.eonje.ui.components.CaptureConsentDialog
 import com.github.chsssssss.eonje.ui.theme.EonjeColors
 import com.github.chsssssss.eonje.ui.theme.EonjeTheme
 import com.github.chsssssss.eonje.ui.theme.Typography
@@ -56,15 +60,26 @@ fun SettingsScreen(
     SettingsContent(
         themeMode = uiState.themeMode,
         onThemeModeSelected = viewModel::onThemeModeSelected,
+        isCaptureConsentAgreed = uiState.isCaptureConsentAgreed,
+        onCaptureConsentToggled = viewModel::onCaptureConsentToggled,
         onOpenGuide = onOpenGuide,
         modifier = modifier,
     )
+
+    if (uiState.showCaptureConsentDialog) {
+        CaptureConsentDialog(
+            onAgree = viewModel::onCaptureConsentAgreed,
+            onDecline = viewModel::onCaptureConsentDeclined,
+        )
+    }
 }
 
 @Composable
 private fun SettingsContent(
     themeMode: ThemeMode,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    isCaptureConsentAgreed: Boolean,
+    onCaptureConsentToggled: (Boolean) -> Unit,
     onOpenGuide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -88,6 +103,26 @@ private fun SettingsContent(
         ThemeModeSelector(themeMode = themeMode, onThemeModeSelected = onThemeModeSelected)
 
         Column(modifier = Modifier.padding(top = 20.dp)) {
+            SettingsRow(
+                label = "캡처를 Google AI로 읽기",
+                modifier = Modifier.toggleable(
+                    value = isCaptureConsentAgreed,
+                    role = Role.Switch,
+                    onValueChange = onCaptureConsentToggled,
+                ),
+            ) {
+                Switch(
+                    checked = isCaptureConsentAgreed,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = EonjeColors.onAccent,
+                        checkedTrackColor = EonjeColors.accent,
+                        uncheckedThumbColor = EonjeColors.iconMuted,
+                        uncheckedTrackColor = EonjeColors.surfaceVariant,
+                        uncheckedBorderColor = EonjeColors.border,
+                    ),
+                )
+            }
             SettingsLinkRow(label = "사용법", onClick = onOpenGuide)
             SettingsLinkRow(
                 label = "개인정보처리방침",
@@ -202,6 +237,8 @@ private fun SettingsScreenPreview() {
         SettingsContent(
             themeMode = ThemeMode.SYSTEM,
             onThemeModeSelected = {},
+            isCaptureConsentAgreed = true,
+            onCaptureConsentToggled = {},
             onOpenGuide = {},
         )
     }

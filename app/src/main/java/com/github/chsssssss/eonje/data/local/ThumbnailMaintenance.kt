@@ -63,7 +63,7 @@ data class MaintenanceReport(val orphansDeleted: Int, val compaction: Compaction
  * 썸네일 폴더 정리 두 가지(저장 파이프라인은 건드리지 않는다).
  *
  * 1. 고아 파일 정리(매 실행): DB의 어떤 게시물과도 맞지 않는 파일을 지운다. 게시물 행은 지우지 않는다.
- * 2. 기존 파일 1회 정리: 업데이트 전에 원본 크기로 쌓인 파일을 새 기준으로 줄인다.
+ * 2. 기존 파일 1회 정리: 업데이트 전에 원본 크기로 쌓인 파일을 새 기준으로 줄인다. 캡처는 글자를 읽어야 해서 빼둔다.
  */
 class ThumbnailMaintenance @Inject constructor(
     private val store: ThumbnailStore,
@@ -80,7 +80,8 @@ class ThumbnailMaintenance @Inject constructor(
         val orphansDeleted = store.deleteOrphans(files, savedPosts.mapTo(HashSet()) { it.id }, nowMillis)
         if (state.isCompactionDone()) return@withContext MaintenanceReport(orphansDeleted, null)
 
-        val targets = files.filter { it.name.endsWith(JPG_SUFFIX) && it.exists() }
+        val captureIds = savedPosts.filter { it.isCapture }.mapTo(HashSet()) { it.id }
+        val targets = files.filter { it.name.endsWith(JPG_SUFFIX) && store.keyOf(it) !in captureIds && it.exists() }
         val report = compactAll(targets)
         // 파일 하나가 실패해도 계속 진행한 결과다. 한 번만 하기로 했으므로 여기서 완료로 표시한다.
         state.markCompactionDone()

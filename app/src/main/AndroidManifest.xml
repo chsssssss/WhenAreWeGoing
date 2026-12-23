@@ -65,6 +65,7 @@
         <activity
             android:name=".share.ShareReceiverActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@style/Theme.Eonje.Transparent">
@@ -74,6 +75,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
 
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- 링크로 읽을 수 없는 게시물(비공개 등)을 캡처해서 공유하는 경우 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 

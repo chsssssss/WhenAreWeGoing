@@ -213,6 +213,18 @@ class ThumbnailMaintenanceTest {
     }
 
     @Test
+    fun `캡처는 글자를 읽어야 해서 줄이지 않는다`() = runBlocking {
+        file("capture.jpg", 400 * 1024)
+        val codec = codec { ImageBounds(720, 1600) }
+
+        val report = maintenance(listOf(post("capture").copy(shortcode = null, instagramUrl = "")), FakeState(), codec).run(now)
+
+        assertEquals(0, codec.downscaleCalls)
+        assertEquals(listOf("capture.jpg"), dir.list()!!.toList())
+        assertEquals(CompactionReport(0, 0), report.compaction)
+    }
+
+    @Test
     fun `DB 쪽 경로 비우기가 실패해도 다음 파일로 계속 진행한다`() = runBlocking {
         file("bad1.jpg", 10)
         file("bad2.jpg", 10)

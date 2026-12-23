@@ -150,6 +150,14 @@ class ThumbnailStoreTest {
     }
 
     @Test
+    fun `캡처는 글자가 읽힐 크기로 줄인다`() {
+        assertEquals(1600, ThumbnailPolicy.captureLongSide(ImageBounds(1080, 2400)))
+        assertEquals(1600, ThumbnailPolicy.captureLongSide(ImageBounds(3000, 4000)))
+        assertEquals("긴 스크롤 캡처는 짧은 변을 지킨다", 3600, ThumbnailPolicy.captureLongSide(ImageBounds(1080, 5400)))
+        assertEquals("그래도 상한은 넘지 않는다", 4096, ThumbnailPolicy.captureLongSide(ImageBounds(1080, 20000)))
+    }
+
+    @Test
     fun `sampleSizeFor는 줄인 뒤에도 긴 변이 목표 이상 남는 가장 큰 2의 거듭제곱이다`() {
         assertEquals(1, ThumbnailPolicy.sampleSizeFor(500))
         assertEquals(1, ThumbnailPolicy.sampleSizeFor(800))

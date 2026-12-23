@@ -54,6 +54,7 @@ import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.github.chsssssss.eonje.domain.model.FolderVisuals
 import com.github.chsssssss.eonje.domain.model.PlaceCandidate
+import com.github.chsssssss.eonje.ui.components.CaptureViewer
 import com.github.chsssssss.eonje.ui.components.FolderDot
 import com.github.chsssssss.eonje.ui.components.FolderPickerContent
 import com.github.chsssssss.eonje.ui.components.PlaceCandidateRow
@@ -107,6 +108,10 @@ fun ResolveScreen(
         onOpenFolderPicker = viewModel::onOpenFolderPicker,
         modifier = modifier,
     )
+
+    if (uiState.showCapture) {
+        CaptureViewer(imageUrl = uiState.thumbnailUrl, onDismiss = viewModel::onDismissCapture)
+    }
 
     if (uiState.showFolderPicker) {
         ModalBottomSheet(
@@ -195,7 +200,9 @@ private fun ResolveContent(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            if (uiState.canRetry && uiState.query.isEmpty()) RetryNotice(onRetry = onRetry)
+            if (uiState.canRetry && uiState.query.isEmpty()) {
+                RetryNotice(isCapture = uiState.isCapture, onRetry = onRetry)
+            }
             SearchField(
                 query = uiState.query,
                 onQueryChange = onQueryChange,
@@ -213,13 +220,14 @@ private fun ResolveContent(
     }
 }
 
-/** 어떤 게시물을 정리하는 중인지 알려주는 줄. 누르면 원본을 인스타그램에서 연다. */
+/** 어떤 게시물을 정리하는 중인지 알려주는 줄. 누르면 원본을 인스타그램에서 열고, 캡처면 이미지를 크게 보여준다. */
 @Composable
 private fun PostStrip(uiState: ResolveUiState, onOpenOriginal: () -> Unit) {
+    val openLabel = if (uiState.isCapture) "크게 보기" else "원본 보기"
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "원본 보기", onClick = onOpenOriginal)
+            .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpenOriginal)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -227,7 +235,7 @@ private fun PostStrip(uiState: ResolveUiState, onOpenOriginal: () -> Unit) {
         PlaceholderImage(modifier = Modifier.size(56.dp), imageUrl = uiState.thumbnailUrl, cornerRadius = 12.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                uiState.postTitle ?: "인스타그램 게시물",
+                uiState.postTitle ?: if (uiState.isCapture) "캡처한 이미지" else "인스타그램 게시물",
                 style = Typography.bodyMedium,
                 color = EonjeColors.textPrimary,
                 maxLines = 2,
@@ -235,19 +243,23 @@ private fun PostStrip(uiState: ResolveUiState, onOpenOriginal: () -> Unit) {
             )
             Text(uiState.subtitle, style = Typography.labelSmall, color = EonjeColors.textMuted)
         }
-        Text("원본 보기", style = Typography.labelLarge, color = EonjeColors.textPrimary)
+        Text(openLabel, style = Typography.labelLarge, color = EonjeColors.textPrimary)
     }
 }
 
 @Composable
-private fun RetryNotice(onRetry: () -> Unit) {
+private fun RetryNotice(isCapture: Boolean, onRetry: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "가게 이름을 못 찾았어요.\n직접 검색해 저장해주세요.",
+            if (isCapture) {
+                "가게 이름을 못 찾았어요.\n직접 검색해 저장해주세요."
+            } else {
+                "가게 이름을 못 찾았어요.\n직접 검색하거나, 가게 이름이 보이게 캡처해서 공유해주세요."
+            },
             style = Typography.bodyMedium,
             color = EonjeColors.textSecondary,
             modifier = Modifier.weight(1f),

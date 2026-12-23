@@ -9,6 +9,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +30,12 @@ internal sealed interface CompactResult {
     /** 일시적 실패(메모리, 입출력). 파일은 그대로 뒀다. */
     data object Failed : CompactResult
 }
+
+/**
+ * 저장할 준비를 마친 캡처. [key]는 이미지 내용으로 정해져서 같은 캡처는 항상 같은 값이고, 게시물 ID로 쓴다.
+ * [fileUrl]의 파일은 [ThumbnailStore.commitCapture]를 불러야 생긴다.
+ */
+class StagedCapture internal constructor(val key: String, val fileUrl: String, internal val file: File)
 
 /**
  * 인스타그램 CDN의 media_url은 시간이 지나면 만료돼서, 나중에 인박스/상세화면을 다시 열면
@@ -69,8 +79,7 @@ class ThumbnailStore internal constructor(
             )
             if (result !is DownscaleResult.Done) return@withContext remoteUrl
             replace(encoded, finalFile)
-            // Uri.fromFile(file).toString()과 같은 모양(file:///...)이다. 단위 테스트에서 안드로이드 Uri 없이 쓰려고 직접 만든다.
-            "file://${finalFile.absolutePath}"
+            fileUrl(finalFile)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -79,6 +88,52 @@ class ThumbnailStore internal constructor(
             downloaded.delete()
             encoded.delete()
         }
+    }
+
+    /**
+     * 공유받은 캡처를 읽어 줄인 임시 파일로 만든다. 이미지가 아니거나 읽지 못하면 null이다.
+     * 최종 이름으로 옮기는 일은 게시물을 DB에 넣은 뒤 [commitCapture]가 한다 — 파일이 먼저 생기면
+     * 그 사이에 도는 고아 정리([deleteOrphans])가 지울 수 있다.
+     */
+    suspend fun stageCapture(open: () -> InputStream?): StagedCapture? = withContext(Dispatchers.IO) {
+        val name = UUID.randomUUID().toString()
+        val source = File(dir, "$name.src$TMP_SUFFIX")
+        val encoded = File(dir, "$name$TMP_SUFFIX")
+        var staged: StagedCapture? = null
+        try {
+            dir.mkdirs()
+            val digest = MessageDigest.getInstance("SHA-256")
+            val copied = open()?.use { input -> copyWithLimit(DigestInputStream(input, digest), source) } ?: false
+            if (!copied) return@withContext null
+            val bounds = codec.probe(source) ?: return@withContext null
+            val result = codec.downscale(
+                src = source,
+                dest = encoded,
+                maxLongSide = ThumbnailPolicy.captureLongSide(bounds),
+                quality = ThumbnailPolicy.JPEG_QUALITY,
+            )
+            if (result !is DownscaleResult.Done) return@withContext null
+            val key = UUID.nameUUIDFromBytes(digest.digest()).toString()
+            StagedCapture(key, fileUrl(File(dir, "$key.jpg")), encoded).also { staged = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 공유한 앱이 준 파일이 없거나 읽을 권한이 없는 경우 등.
+            null
+        } finally {
+            source.delete()
+            if (staged == null) encoded.delete()
+        }
+    }
+
+    /** 준비한 캡처를 최종 파일로 옮긴다. */
+    suspend fun commitCapture(capture: StagedCapture) = withContext(Dispatchers.IO) {
+        replace(capture.file, File(dir, "${capture.key}.jpg"))
+    }
+
+    /** 저장하지 않게 된 캡처의 임시 파일을 지운다. */
+    suspend fun discardCapture(capture: StagedCapture) {
+        withContext(Dispatchers.IO) { capture.file.delete() }
     }
 
     /** 게시물 삭제 시 같이 정리한다 — 안 만들어졌어도(다운로드 실패) 조용히 넘어간다. */
@@ -93,23 +148,28 @@ class ThumbnailStore internal constructor(
             val body = response.body ?: return false
             if (body.contentType()?.type != "image") return false
             if (body.contentLength() > ThumbnailPolicy.MAX_DOWNLOAD_BYTES) return false
-            var total = 0L
-            dest.outputStream().use { output ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(COPY_BUFFER_BYTES)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        // Content-Length가 없는 응답도 상한을 넘기면 받다가 멈춘다.
-                        if (total > ThumbnailPolicy.MAX_DOWNLOAD_BYTES) return false
-                        output.write(buffer, 0, read)
-                    }
-                }
-            }
-            return total > 0
+            return body.byteStream().use { copyWithLimit(it, dest) }
         }
     }
+
+    /** [input]을 [dest]에 쓴다. 비어 있거나 상한을 넘으면 false — 크기를 미리 알 수 없는 경우에도 받다가 멈춘다. */
+    private fun copyWithLimit(input: InputStream, dest: File): Boolean {
+        var total = 0L
+        dest.outputStream().use { output ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > ThumbnailPolicy.MAX_DOWNLOAD_BYTES) return false
+                output.write(buffer, 0, read)
+            }
+        }
+        return total > 0
+    }
+
+    // Uri.fromFile(file).toString()과 같은 모양(file:///...)이다. 단위 테스트에서 안드로이드 Uri 없이 쓰려고 직접 만든다.
+    private fun fileUrl(file: File) = "file://${file.absolutePath}"
 
     private fun replace(from: File, to: File) {
         // 같은 파일시스템 안의 rename은 원자적이고 기존 파일을 덮어쓴다.

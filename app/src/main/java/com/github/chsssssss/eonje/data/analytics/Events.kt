@@ -5,7 +5,7 @@ package com.github.chsssssss.eonje.data.analytics
  * 파라미터에 URL·캡션·가게 이름 같은 게시물 내용은 절대 넣지 않는다 — 개수·상태·소요 시간만 남긴다.
  */
 object Events {
-    /** F1: 공유받은 게시물을 새로 저장한 직후 (중복 공유·URL 없음은 제외). */
+    /** F1: 공유받은 게시물을 새로 저장한 직후 (중복 공유·URL 없음은 제외). 캡처 이미지면 [Param.POST_TYPE] = [PostType.CAPTURE]. */
     const val SHARE_RECEIVED = "share_received"
 
     /** F2: fetchInstagramMeta(Apify) 호출 직후. [Param.STATUS] = [Status], [Param.LATENCY_MS]. */
@@ -104,6 +104,8 @@ object Events {
         /** 비공개·삭제된 게시물 등. */
         const val NO_POST = "no_post"
         const val NO_CAPTION = "no_caption"
+        /** 저장해둔 캡처 이미지가 없음. */
+        const val NO_IMAGE = "no_image"
         /** 캡션·이미지에서 가게 이름을 못 찾음. */
         const val NO_PLACE = "no_place"
         /** 이름은 찾았는데 카카오 검색 결과가 없음. */
@@ -114,6 +116,8 @@ object Events {
         const val POST = "post"
         const val REEL = "reel"
         const val TV = "tv"
+        /** 링크 대신 캡처 이미지로 공유받음. */
+        const val CAPTURE = "capture"
     }
 
     object Source {

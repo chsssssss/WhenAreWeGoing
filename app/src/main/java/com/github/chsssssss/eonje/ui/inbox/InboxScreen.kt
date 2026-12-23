@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.github.chsssssss.eonje.ui.components.CaptureConsentDialog
 import com.github.chsssssss.eonje.ui.components.ConfirmDeleteDialog
 import com.github.chsssssss.eonje.ui.components.PlaceholderImage
 import com.github.chsssssss.eonje.ui.components.SecondaryButton
@@ -66,16 +67,20 @@ fun InboxScreen(
     if (uiState.showCleanupDialog) {
         ConfirmDeleteDialog(
             title = "오래된 게시물 ${uiState.staleItemIds.size}개를 삭제할까요?",
-            text = "30일 넘게 정리하지 않은 게시물이에요. 저장된 링크와 찾은 후보가 모두 사라져요.",
+            text = "30일 넘게 정리하지 않은 게시물이에요. 저장된 링크와 캡처, 찾은 후보가 모두 사라져요.",
             onConfirm = viewModel::onConfirmCleanup,
             onDismiss = viewModel::onDismissCleanupDialog,
         )
     }
 
+    if (uiState.consentPostId != null) {
+        CaptureConsentDialog(onAgree = viewModel::onConsentAgreed, onDecline = viewModel::onConsentDeclined)
+    }
+
     if (uiState.pendingDeleteId != null) {
         ConfirmDeleteDialog(
             title = "게시물을 삭제할까요?",
-            text = "저장된 링크와 찾은 후보가 사라져요.",
+            text = "저장된 내용과 찾은 후보가 사라져요.",
             onConfirm = viewModel::onConfirmDelete,
             onDismiss = viewModel::onCancelDelete,
         )
@@ -142,6 +147,7 @@ private fun SectionHeader(state: InboxItemState, count: Int) {
     val title = when (state) {
         InboxItemState.NEEDS_CHOICE -> "골라주세요"
         InboxItemState.NOT_FOUND -> "가게를 못 찾았어요"
+        InboxItemState.NOT_STARTED -> "아직 찾지 않은 캡처"
         InboxItemState.SEARCHING -> "찾는 중"
     }
     Row(
@@ -225,7 +231,7 @@ private fun InboxRow(item: InboxItem, onClick: () -> Unit, onRetry: () -> Unit, 
         PlaceholderImage(modifier = Modifier.size(64.dp), imageUrl = item.thumbnailUrl, cornerRadius = 12.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                item.title ?: "인스타그램 게시물",
+                item.title ?: if (item.isCapture) "캡처한 이미지" else "인스타그램 게시물",
                 style = Typography.titleMedium,
                 color = EonjeColors.textPrimary,
                 maxLines = 1,
@@ -237,9 +243,9 @@ private fun InboxRow(item: InboxItem, onClick: () -> Unit, onRetry: () -> Unit, 
                 color = EonjeColors.textMuted,
                 modifier = Modifier.padding(top = 2.dp),
             )
-            if (item.state == InboxItemState.NOT_FOUND) {
+            if (item.state == InboxItemState.NOT_FOUND || item.state == InboxItemState.NOT_STARTED) {
                 Row(modifier = Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(text = "다시 찾기", onClick = onRetry, height = 40.dp)
+                    SecondaryButton(text = if (item.state == InboxItemState.NOT_FOUND) "다시 찾기" else "가게 찾기", onClick = onRetry, height = 40.dp)
                     SecondaryButton(text = "직접 검색", onClick = onClick, height = 40.dp)
                 }
             }
@@ -259,6 +265,7 @@ private fun InboxItem.description(): String = when (state) {
     // 가게가 하나만 나왔는데 여기 있으면 같은 이름의 후보 중에서 골라야 하는 경우다.
     InboxItemState.NEEDS_CHOICE -> if (extractedCount > 1) "가게 ${extractedCount}곳 · $relativeTime" else "후보 확인 · $relativeTime"
     InboxItemState.NOT_FOUND -> if (isNetworkError) "연결이 원활하지 않았어요 · $relativeTime" else relativeTime
+    InboxItemState.NOT_STARTED -> relativeTime
     InboxItemState.SEARCHING -> "찾으면 알림으로 알려드릴게요"
 }
 
@@ -288,7 +295,7 @@ private fun InboxScreenPreview() {
                 items = listOf(
                     InboxItem("1", "성수 주말 코스 5곳", "어제", InboxItemState.NEEDS_CHOICE, extractedCount = 5),
                     InboxItem("2", null, "3일 전", InboxItemState.NOT_FOUND, isNetworkError = true),
-                    InboxItem("3", null, "방금 전", InboxItemState.SEARCHING),
+                    InboxItem("3", null, "방금 전", InboxItemState.SEARCHING, isCapture = true),
                 ),
                 isLoading = false,
             ),
