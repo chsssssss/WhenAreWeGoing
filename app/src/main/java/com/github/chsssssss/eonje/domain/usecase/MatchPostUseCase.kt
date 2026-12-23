@@ -2,7 +2,8 @@ package com.github.chsssssss.eonje.domain.usecase
 
 import android.os.SystemClock
 import com.github.chsssssss.eonje.data.analytics.Events
-import com.github.chsssssss.eonje.data.local.PlaceEntity
+import com.github.chsssssss.eonje.data.analytics.MatchFailure
+import com.github.chsssssss.eonje.data.analytics.errorName
 import com.github.chsssssss.eonje.data.local.ThumbnailStore
 import com.github.chsssssss.eonje.domain.model.ExtractedPlace
 import com.github.chsssssss.eonje.domain.model.PlaceCandidate
@@ -10,10 +11,9 @@ import com.github.chsssssss.eonje.domain.model.ResolveStatus
 import com.github.chsssssss.eonje.domain.model.UnresolvedReason
 import com.github.chsssssss.eonje.domain.notification.PlaceSavedNotifier
 import com.github.chsssssss.eonje.domain.repository.CaptionParsingRepository
-import com.github.chsssssss.eonje.domain.repository.ExtractedPlaceRepository
 import com.github.chsssssss.eonje.domain.repository.InstagramMetaLookupRepository
-import com.github.chsssssss.eonje.domain.repository.PlaceRepository
 import com.github.chsssssss.eonje.domain.repository.SavedPostRepository
+import com.github.chsssssss.eonje.domain.util.isSamePlaceName
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.logEvent
 import retrofit2.HttpException
@@ -24,7 +24,7 @@ sealed interface MatchPostResult {
     /** 확정/보류/미확정 중 하나로 종결됨 — 더 이상 재시도할 필요 없음. */
     data object Done : MatchPostResult
     /** 네트워크 문제로 판단을 내리지 못함 — WorkManager가 지수 백오프로 재시도해야 함. */
-    data object Retry : MatchPostResult
+    data class Retry(val failure: MatchFailure) : MatchPostResult
 }
 
 /**
@@ -37,16 +37,26 @@ class MatchPostUseCase @Inject constructor(
     private val metaLookupRepository: InstagramMetaLookupRepository,
     private val captionParsingRepository: CaptionParsingRepository,
     private val searchExtractedPlace: SearchExtractedPlaceUseCase,
-    private val placeRepository: PlaceRepository,
-    private val extractedPlaceRepository: ExtractedPlaceRepository,
+    private val outcomeStore: PostOutcomeStore,
     private val thumbnailStore: ThumbnailStore,
     private val notifier: PlaceSavedNotifier,
     private val analytics: FirebaseAnalytics,
 ) {
     suspend operator fun invoke(postId: String): MatchPostResult {
+        val result = match(postId)
+        if (result is MatchPostResult.Retry) {
+            analytics.logEvent(Events.MATCH_RETRY) {
+                param(Events.Param.STAGE, result.failure.stage)
+                param(Events.Param.ERROR, result.failure.error)
+            }
+        }
+        return result
+    }
+
+    private suspend fun match(postId: String): MatchPostResult {
         val post = savedPostRepository.findById(postId) ?: return MatchPostResult.Done
-        // 기다리는 사이 사용자가 직접 확정했으면 덮어쓰지 않는다.
-        if (post.status == ResolveStatus.RESOLVED) return MatchPostResult.Done
+        // 기다리는 사이 사용자가 직접 확정했으면 더 할 일이 없다. 매칭 도중에 확정한 경우는 PostOutcomeStore가 막는다.
+        if (post.status != ResolveStatus.PENDING) return MatchPostResult.Done
 
         // 이전 시도에서 캡션을 이미 받아뒀으면(파싱·카카오 검색 단계에서 재시도 중) Apify를 다시 부르지 않는다 —
         // 호출할 때마다 크레딧이 들고, 받아온 내용도 그대로다. 빈 캡션은 저장 전에 UNRESOLVED로 끝나므로
@@ -56,8 +66,8 @@ class MatchPostUseCase @Inject constructor(
             FetchedPost(cachedCaption, post.thumbnailUrl)
         } else {
             when (val result = fetchFromApify(postId, post.instagramUrl)) {
-                FetchOutcome.Failed -> return MatchPostResult.Retry
-                FetchOutcome.NoCaption -> return unresolved(postId, UnresolvedReason.PLACE_NOT_FOUND)
+                is FetchOutcome.Failed -> return retry(Events.Stage.FETCH, result.cause)
+                is FetchOutcome.Empty -> return notFound(postId, Events.Stage.FETCH, result.error)
                 is FetchOutcome.Fetched -> result.post
             }
         }
@@ -68,17 +78,23 @@ class MatchPostUseCase @Inject constructor(
 
         // 1차 파싱: 캡션만
         val firstPass = captionParsingRepository.extractPlaces(caption)
-        if (firstPass.isRetryableFailure()) return MatchPostResult.Retry
+        firstPass.retryableFailure()?.let { return retry(Events.Stage.CAPTION, it) }
         var extracted = firstPass.getOrNull().orEmpty()
+        var parseStage = Events.Stage.CAPTION
+        var parseError = firstPass.exceptionOrNull()
 
         // 2차 파싱: 결과 없고 이미지가 있으면 이미지 포함 재시도
         if (extracted.isEmpty() && mediaUrls.isNotEmpty()) {
             val secondPass = captionParsingRepository.extractPlaces(caption, mediaUrls)
-            if (secondPass.isRetryableFailure()) return MatchPostResult.Retry
+            secondPass.retryableFailure()?.let { return retry(Events.Stage.IMAGE, it) }
             extracted = secondPass.getOrNull().orEmpty()
+            parseStage = Events.Stage.IMAGE
+            parseError = secondPass.exceptionOrNull() ?: parseError
         }
 
-        if (extracted.isEmpty()) return unresolved(postId, UnresolvedReason.PLACE_NOT_FOUND)
+        if (extracted.isEmpty()) {
+            return notFound(postId, parseStage, parseError?.let(::errorName) ?: Events.MatchError.NO_PLACE)
+        }
 
         savedPostRepository.updateExtraction(
             id = postId,
@@ -89,42 +105,40 @@ class MatchPostUseCase @Inject constructor(
 
         val searched = mutableListOf<Pair<ExtractedPlace, List<PlaceCandidate>>>()
         var usedLooseSearch = false
+        var searchError: Throwable? = null
         for (place in extracted) {
             val result = searchExtractedPlace(place)
-            if (result.isRetryableFailure()) return MatchPostResult.Retry
+            result.retryableFailure()?.let { return retry(Events.Stage.SEARCH, it) }
+            searchError = result.exceptionOrNull() ?: searchError
             val outcome = result.getOrNull()
             if (outcome?.isLoose == true) usedLooseSearch = true
             searched += place to outcome?.candidates.orEmpty()
         }
         if (searched.all { (_, candidates) -> candidates.isEmpty() }) {
-            return unresolved(postId, UnresolvedReason.PLACE_NOT_FOUND)
+            return notFound(postId, Events.Stage.SEARCH, searchError?.let(::errorName) ?: Events.MatchError.NO_RESULT)
         }
 
-        // 추출 1건 + 검색 1건 → 자동 확정. 그 외(추출 2건 이상, 후보 다수)는 무조건 다중 모드.
-        if (extracted.size == 1) {
-            val candidates = searched.first().second
-            when {
-                candidates.isEmpty() -> return unresolved(postId, UnresolvedReason.PLACE_NOT_FOUND)
-                // 느슨한 검색(상호명만)으로 건진 결과는 같은 브랜드의 다른 지점일 수 있어서
-                // 딱 1건이어도 자동 확정하지 않고 사용자에게 확인받는다.
-                candidates.size == 1 && !usedLooseSearch -> {
-                    autoResolve(postId, extracted.first(), candidates.first())
-                    return MatchPostResult.Done
-                }
-            }
+        // 추출 1건 + 검색 1건 + 이름 일치 → 자동 확정. 그 외(추출 2건 이상, 후보 다수)는 무조건 다중 모드.
+        // 카카오는 이름이 다른 가게도 1건으로 돌려주고, 느슨한 검색(상호명만)으로 건진 결과는 같은 브랜드의
+        // 다른 지점일 수 있다. 이런 경우엔 딱 1건이어도 사용자에게 확인받는다.
+        val place = extracted.first()
+        val candidate = searched.first().second.singleOrNull()
+        if (extracted.size == 1 && candidate != null && !usedLooseSearch && isSamePlaceName(place.name, candidate.name)) {
+            autoResolve(postId, place, candidate)
+            return MatchPostResult.Done
         }
 
-        // 후보는 저장하지 않는다 — 정리 화면이 열릴 때 같은 이름으로 다시 검색한다.
-        extractedPlaceRepository.replaceForPost(postId, extracted)
-        savedPostRepository.updateStatus(postId, ResolveStatus.NEEDS_REVIEW, unresolvedReason = null)
+        outcomeStore.needsReview(postId, extracted)
         return MatchPostResult.Done
     }
 
     private data class FetchedPost(val caption: String, val thumbnailUrl: String?)
 
     private sealed interface FetchOutcome {
-        data object Failed : FetchOutcome
-        data object NoCaption : FetchOutcome
+        data class Failed(val cause: Throwable) : FetchOutcome
+
+        /** 조회는 됐지만 쓸 캡션이 없다. [error]는 [Events.MatchError]. */
+        data class Empty(val error: String) : FetchOutcome
         data class Fetched(val post: FetchedPost) : FetchOutcome
     }
 
@@ -143,10 +157,10 @@ class MatchPostUseCase @Inject constructor(
             )
             param(Events.Param.LATENCY_MS, SystemClock.elapsedRealtime() - fetchStartedAt)
         }
-        if (metaResult.isFailure) return FetchOutcome.Failed
-        val meta = metaResult.getOrNull() ?: return FetchOutcome.NoCaption
+        metaResult.exceptionOrNull()?.let { return FetchOutcome.Failed(it) }
+        val meta = metaResult.getOrNull() ?: return FetchOutcome.Empty(Events.MatchError.NO_POST)
         val caption = meta.caption
-        if (caption.isNullOrBlank()) return FetchOutcome.NoCaption
+        if (caption.isNullOrBlank()) return FetchOutcome.Empty(Events.MatchError.NO_CAPTION)
         // 인스타 CDN의 media_url은 시간이 지나면 만료되므로, 나중에도 계속 보이도록 기기에 받아둔다.
         val thumbnailUrl = meta.imageUrl?.let { thumbnailStore.cache(postId, it) }
 
@@ -159,34 +173,45 @@ class MatchPostUseCase @Inject constructor(
         return FetchOutcome.Fetched(FetchedPost(caption, thumbnailUrl))
     }
 
-    /** 앱 재실행 시 재매칭을 포기하고 조용히 UNRESOLVED로 넘길 때 쓴다 (재시도 횟수 초과). */
-    suspend fun markUnresolved(postId: String) {
-        unresolved(postId, UnresolvedReason.NETWORK_ERROR)
+    /** 앱 재실행 시 재매칭을 포기하고 조용히 UNRESOLVED로 넘길 때 쓴다 (재시도 횟수 초과). [failure]는 마지막 시도의 실패. */
+    suspend fun markUnresolved(postId: String, failure: MatchFailure) {
+        unresolved(postId, UnresolvedReason.NETWORK_ERROR, failure)
+    }
+
+    private fun retry(stage: String, cause: Throwable) = MatchPostResult.Retry(MatchFailure(stage, errorName(cause)))
+
+    private suspend fun notFound(postId: String, stage: String, error: String): MatchPostResult {
+        unresolved(postId, UnresolvedReason.PLACE_NOT_FOUND, MatchFailure(stage, error))
+        return MatchPostResult.Done
     }
 
     // IOException(네트워크 자체 실패)뿐 아니라, 서버 쪽 일시 오류(5xx)·호출 제한(429)도 재시도 대상으로 본다 —
     // 그 외 HTTP 에러(4xx 등)는 다시 불러도 똑같이 실패할 가능성이 높아 바로 UNRESOLVED로 종결한다.
-    private fun <T> Result<T>.isRetryableFailure(): Boolean {
-        val exception = exceptionOrNull() ?: return false
-        if (exception is IOException) return true
-        if (exception is HttpException) {
-            val code = exception.code()
-            return code == 429 || code >= 500
-        }
-        return false
+    private fun Result<*>.retryableFailure(): Throwable? = exceptionOrNull()?.takeIf { exception ->
+        exception is IOException || (exception is HttpException && (exception.code() == 429 || exception.code() >= 500))
     }
 
     private suspend fun autoResolve(postId: String, place: ExtractedPlace, candidate: PlaceCandidate) {
-        val placeId = placeRepository.save(PlaceEntity.resolved(candidate, name = place.name, region = place.region))
-        placeRepository.linkPostToPlace(postId, placeId)
-        savedPostRepository.updateStatus(postId, ResolveStatus.RESOLVED, unresolvedReason = null)
+        if (!outcomeStore.autoResolve(postId, place, candidate)) return
         analytics.logEvent(Events.POST_RESOLVED) { param(Events.Param.SOURCE, Events.Source.AUTO) }
         // 알림은 앱을 닫은 뒤에도 남으므로 카카오 상호 대신 게시물에서 뽑은 이름을 쓴다.
         notifier.notifyResolved(place.name)
     }
 
-    private suspend fun unresolved(postId: String, reason: UnresolvedReason): MatchPostResult {
-        savedPostRepository.updateStatus(postId, ResolveStatus.UNRESOLVED, reason)
-        return MatchPostResult.Done
+    private suspend fun unresolved(postId: String, reason: UnresolvedReason, failure: MatchFailure) {
+        val url = savedPostRepository.findById(postId)?.instagramUrl.orEmpty()
+        if (!outcomeStore.unresolved(postId, reason)) return
+        analytics.logEvent(Events.POST_UNRESOLVED) {
+            param(Events.Param.STAGE, failure.stage)
+            param(Events.Param.ERROR, failure.error)
+            param(Events.Param.POST_TYPE, postTypeOf(url))
+        }
+    }
+
+    // 링크 자체는 남기지 않고, 릴스처럼 특정 종류만 잘 실패하는지 알 수 있을 만큼만 남긴다.
+    private fun postTypeOf(instagramUrl: String): String = when {
+        "/reel/" in instagramUrl -> Events.PostType.REEL
+        "/tv/" in instagramUrl -> Events.PostType.TV
+        else -> Events.PostType.POST
     }
 }

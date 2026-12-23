@@ -14,6 +14,15 @@ object Events {
     /** F2: 캡션 파싱 한 번이 결과를 낸 직후. [Param.ENGINE], [Param.STAGE], [Param.EXTRACTED_COUNT]. */
     const val CAPTION_PARSE = "caption_parse"
 
+    /** F2: 매칭 한 번이 일시 오류로 끝나 나중에 다시 시도함. [Param.STAGE], [Param.ERROR]. */
+    const val MATCH_RETRY = "match_retry"
+
+    /**
+     * F2: 자동 매칭이 가게를 못 찾고 끝남(UNRESOLVED). [Param.STAGE], [Param.ERROR], [Param.POST_TYPE] = [PostType].
+     * 재시도 한도를 넘긴 경우엔 마지막 시도의 단계와 오류가 남는다.
+     */
+    const val POST_UNRESOLVED = "post_unresolved"
+
     /** 게시물이 RESOLVED로 확정됨. [Param.SOURCE] = [Source]. */
     const val POST_RESOLVED = "post_resolved"
 
@@ -51,6 +60,9 @@ object Events {
         const val LATENCY_MS = "latency_ms"
         const val ENGINE = "engine"
         const val STAGE = "stage"
+        /** [MatchError] 또는 [errorName]이 만든 이름. */
+        const val ERROR = "error_type"
+        const val POST_TYPE = "post_type"
         const val EXTRACTED_COUNT = "extracted_count"
         const val SOURCE = "source"
         const val SAVED_COUNT = "saved_count"
@@ -79,6 +91,29 @@ object Events {
     object Stage {
         const val CAPTION = "caption"
         const val IMAGE = "image"
+        /** 게시물 정보 조회(fetchInstagramMeta). */
+        const val FETCH = "fetch"
+        /** 카카오 로컬 검색. */
+        const val SEARCH = "search"
+        /** 어느 단계인지 알 수 없는 예외(DB 오류 등). */
+        const val UNKNOWN = "unknown"
+    }
+
+    /** 호출은 성공했지만 쓸 만한 결과가 없었던 경우. */
+    object MatchError {
+        /** 비공개·삭제된 게시물 등. */
+        const val NO_POST = "no_post"
+        const val NO_CAPTION = "no_caption"
+        /** 캡션·이미지에서 가게 이름을 못 찾음. */
+        const val NO_PLACE = "no_place"
+        /** 이름은 찾았는데 카카오 검색 결과가 없음. */
+        const val NO_RESULT = "no_result"
+    }
+
+    object PostType {
+        const val POST = "post"
+        const val REEL = "reel"
+        const val TV = "tv"
     }
 
     object Source {

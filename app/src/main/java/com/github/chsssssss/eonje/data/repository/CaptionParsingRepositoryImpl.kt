@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -96,7 +97,9 @@ class CaptionParsingRepositoryImpl @Inject constructor(
                 bitmaps.forEach { image(it) }
             }
             val response = model.generateContent(prompt)
-            val places = response.text?.let { parsePlaces(it) }.orEmpty()
+            // 응답이 비었거나 깨진 것과 "맛집 없음"([])을 구분해야 실패 원인을 알 수 있다.
+            val places = response.text?.let { parsePlaces(it) }
+                ?: return Result.failure(SerializationException("Gemini 응답을 읽지 못했어요"))
             val stage = if (imageUrls.isEmpty()) Events.Stage.CAPTION else Events.Stage.IMAGE
             logParse(Events.Engine.CLOUD, stage, places.size)
             Result.success(places)

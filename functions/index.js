@@ -8,7 +8,8 @@ const APIFY_TOKEN = defineSecret("APIFY_TOKEN");
 
 // apify/instagram-scraper — 게시물 하나당 1건 과금(무료 티어 월 ~1,850건).
 const ACTOR_ID = "apify~instagram-scraper";
-const INSTAGRAM_URL_PATTERN = /^https:\/\/(www\.)?instagram\.com\//;
+// 게시물 링크만 받는다. 프로필 URL을 넘기면 게시물 여러 개를 긁어 와 그만큼 과금될 수 있다.
+const INSTAGRAM_POST_URL_PATTERN = /^https:\/\/(www\.)?instagram\.com\/([\w.]+\/)?(p|reel|reels|tv)\/[\w-]+\/?([?#].*)?$/;
 // 함수 timeoutSeconds(60)보다 짧게 — 응답 처리·로그 남길 여유를 둔다.
 const APIFY_RUN_TIMEOUT_SECONDS = 50;
 
@@ -22,10 +23,12 @@ exports.fetchInstagramMeta = onCall(
     secrets: [APIFY_TOKEN],
     region: "asia-northeast3",
     timeoutSeconds: 60,
+    // 비용 상한 — 요청이 몰려도 인스턴스를 이 수까지만 늘린다. 넘치는 요청은 거절되고 앱이 나중에 재시도한다.
+    maxInstances: 5,
   },
   async (request) => {
     const url = request.data?.url;
-    if (typeof url !== "string" || !INSTAGRAM_URL_PATTERN.test(url)) {
+    if (typeof url !== "string" || !INSTAGRAM_POST_URL_PATTERN.test(url)) {
       throw new HttpsError("invalid-argument", "유효한 인스타그램 URL이 아니에요");
     }
 
