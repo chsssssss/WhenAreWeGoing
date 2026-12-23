@@ -6,27 +6,12 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="16dp"
+    android:paddingHorizontal="18dp"
     android:paddingVertical="8dp">
-
-    <FrameLayout
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="@drawable/widget_badge_background">
-
-        <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_gravity="center"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_map_pin_highlighted"
-            android:tint="@color/widget_primary" />
-    </FrameLayout>
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -34,9 +19,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/widget_today_place_name"
-            android:textColor="@color/widget_primary"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textColor="@color/widget_on_surface_variant"
+            android:textSize="12sp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -45,7 +29,7 @@
             android:maxLines="1"
             android:text="@string/widget_preview_place_name"
             android:textColor="@color/widget_on_surface"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -53,8 +37,24 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="@string/widget_preview_place_meta"
+            android:text="@string/widget_preview_place_neighborhood"
             android:textColor="@color/widget_on_surface_variant"
             android:textSize="12sp" />
     </LinearLayout>
+
+    <ImageView
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:layout_marginStart="12dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_folder_dot" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:maxLines="1"
+        android:text="@string/widget_preview_place_folder"
+        android:textColor="@color/widget_on_surface_variant"
+        android:textSize="12sp" />
 </LinearLayout>

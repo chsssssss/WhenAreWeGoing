@@ -37,5 +37,6 @@ class KakaoLocalRepositoryImpl @Inject constructor(
         category = categoryGroupName?.takeIf { it.isNotBlank() } ?: categoryName,
         latitude = y.toDouble(),
         longitude = x.toDouble(),
+        lotAddress = addressName,
     )
 }

@@ -22,14 +22,13 @@ data class HomePlace(
     val thumbnailUrl: String? = null,
     val folderId: String? = null,
     val folderName: String? = null,
-    val folderColor: Int = FolderVisuals.DEFAULT_COLOR,
-    val folderIcon: String = FolderVisuals.DEFAULT_ICON,
+    val folderColor: Int = FolderVisuals.UNCLASSIFIED_COLOR,
     val memo: String = "",
 )
 
 data class HomePlacePost(
     val id: String,
-    val label: String,
+    val url: String,
     val savedAt: String,
     val thumbnailUrl: String? = null,
 )
@@ -44,30 +43,19 @@ data class HomeUiState(
     val currentLocation: GeoPoint? = null,
     val folderPickerForPlaceId: String? = null,
     val showCreateFolderSheet: Boolean = false,
-    val folderAssignForPlaceId: String? = null,
-    val folderAssignSelectedFolderId: String? = null,
+    /** 폴더별 장소 수(키 null은 미분류) — 필터·검색과 무관한 전체 기준. */
+    val placeCounts: Map<String?, Int> = emptyMap(),
     /** 필터·검색과 무관하게 저장된 장소가 하나도 없는지 — 빈 상태 안내 카드용. 로딩 중 깜빡이지 않게 기본값은 false. */
     val hasNoSavedPlaces: Boolean = false,
 ) {
     /** 선택된 장소 — 바텀시트가 목록 모드인지 상세 모드인지도 이 값의 null 여부로 결정된다. */
     val highlighted: HomePlace? get() = places.firstOrNull { it.id == selectedPlaceId }
     val folderPickerForPlace: HomePlace? get() = places.firstOrNull { it.id == folderPickerForPlaceId }
-
-    /** 상세화면 폴더 변경 시트의 대상 장소. */
-    val folderAssignForPlace: HomePlace? get() = places.firstOrNull { it.id == folderAssignForPlaceId }
-
-    /** 저장하지 않은 채 닫으려고 하면 경고를 띄워야 하는지 — 원래 폴더와 체크 상태가 다른 경우. */
-    val folderAssignHasChanges: Boolean get() = folderAssignForPlace?.folderId != folderAssignSelectedFolderId
-
-    /** 원래도 미분류였던 장소를 체크 안 한 채로 저장하면 더 지울 폴더 배정이 없다 — 이땐 장소 자체를 지운다. */
-    val folderAssignWillDeletePlace: Boolean
-        get() = folderAssignForPlace?.folderId == null && folderAssignSelectedFolderId == null
 }
 
-/** 게시물 없이 카카오 로컬 검색으로 장소를 바로 추가하는 시트의 상태 — 메인 [HomeUiState]와는 별도로 관리한다. */
-data class AddPlaceUiState(
-    val query: String = "",
+/** 검색어로 카카오에서 찾은, 아직 저장하지 않은 가게들. 저장된 가게 검색([HomeUiState.places])과 나란히 보여준다. */
+data class NewPlaceSearchState(
     val results: List<PlaceCandidate> = emptyList(),
     val isSearching: Boolean = false,
-    val searchError: String? = null,
+    val hasError: Boolean = false,
 )

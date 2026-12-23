@@ -12,19 +12,34 @@ data class MultiCandidateGroup(
     val expanded: Boolean = false,
 )
 
+/** 다중 모드에서 직접 검색으로 고른 가게를 어디에 넣을지. */
+sealed interface SearchTarget {
+    /** 게시물에 있는데 자동으로 찾지 못한 가게를 새 항목으로 추가한다. */
+    data object NewGroup : SearchTarget
+
+    /** 후보 중에 맞는 가게가 없는 항목의 가게를 바꾼다. */
+    data class Group(val extractionIndex: Int) : SearchTarget
+}
+
 data class ResolveUiState(
     val postId: String = "",
     val instagramUrl: String = "",
     val thumbnailUrl: String? = null,
+    /** 캡션 첫 줄. 캡션을 못 받아온 게시물은 null. */
+    val postTitle: String? = null,
     val subtitle: String = "",
     val isLoadingPost: Boolean = true,
     val isMultiMode: Boolean = false,
-    // 단일 모드: 직접 검색
+    /** 자동으로 찾다가 실패한 게시물 — "다시 찾기"를 보여준다. */
+    val canRetry: Boolean = false,
+    // 직접 검색: 단일 모드에선 화면에 바로, 다중 모드에선 [searchTarget]이 있을 때 시트로 보여준다.
     val query: String = "",
     val isSearching: Boolean = false,
     val results: List<PlaceCandidate> = emptyList(),
+    val hasSearchError: Boolean = false,
+    val searchTarget: SearchTarget? = null,
+    // 단일 모드에서 고른 가게
     val selected: PlaceCandidate? = null,
-    val searchError: String? = null,
     // 다중 모드: 추출된 항목별 후보 + 체크박스
     val multiGroups: List<MultiCandidateGroup> = emptyList(),
     val isSaving: Boolean = false,
@@ -33,5 +48,13 @@ data class ResolveUiState(
     val selectedFolderId: String? = null,
     val showFolderPicker: Boolean = false,
 ) {
-    val selectedFolderName: String? get() = folders.firstOrNull { it.id == selectedFolderId }?.name
+    val selectedFolder: FolderEntity? get() = folders.firstOrNull { it.id == selectedFolderId }
+
+    /** 저장 버튼을 누르면 저장될 가게들. 두 항목에서 같은 가게를 골랐으면 한 곳으로 센다. */
+    val placesToSave: List<PlaceCandidate>
+        get() = if (isMultiMode) {
+            multiGroups.filter { it.checked }.mapNotNull { it.selected }.distinctBy { it.kakaoPlaceId }
+        } else {
+            listOfNotNull(selected)
+        }
 }

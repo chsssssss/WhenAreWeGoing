@@ -32,19 +32,10 @@ class OnboardingViewModel @Inject constructor(
         analytics.logEvent(Events.ONBOARDING_VIEWED) { param(Events.Param.SOURCE, entry) }
     }
 
-    /** [page]는 0부터 — 이벤트에는 사람이 읽기 쉽게 1부터 남긴다. */
-    fun onSkip(page: Int) {
-        analytics.logEvent(Events.ONBOARDING_SKIPPED) {
-            param(Events.Param.SOURCE, entry)
-            param(Events.Param.STEP, (page + 1).toLong())
-        }
-        finish()
-    }
-
     fun onComplete() {
         analytics.logEvent(Events.ONBOARDING_COMPLETED) {
             param(Events.Param.SOURCE, entry)
-            param(Events.Param.STEP, OnboardingPages.size.toLong())
+            param(Events.Param.STEP, 1L)
         }
         finish()
     }

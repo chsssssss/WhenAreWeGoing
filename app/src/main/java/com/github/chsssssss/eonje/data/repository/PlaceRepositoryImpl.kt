@@ -47,6 +47,10 @@ class PlaceRepositoryImpl @Inject constructor(
         placesChangedNotifier.notifyPlacesChanged()
     }
 
+    override suspend fun updateMemo(placeId: String, memo: String) {
+        placeDao.updateMemo(placeId, memo.trim().ifEmpty { null })
+    }
+
     override suspend fun delete(placeId: String) {
         crossRefDao.deleteForPlace(placeId)
         placeDao.delete(placeId)

@@ -42,8 +42,9 @@ private const val MY_LOCATION_LABEL_ID = "__my_location__" // 장소 마커와 �
 private const val NAME_TEXT_MIN_ZOOM_LEVEL = 14 // 이 레벨보다 축소하면 이름이 안 보이고 마커 아이콘만 남는다
 private const val NAME_LABEL_ID_SUFFIX = "__name" // 이름 라벨은 아이콘과 같은 좌표에 별도 라벨로 붙인다
 private const val NAME_TEXT_PIXEL_OFFSET_Y = 36f // 아이콘 아래로 이름을 밀어내는 픽셀 오프셋
-private const val MARKER_DIAMETER_DP = 18f // 일반 마커 지름
-private const val HIGHLIGHT_MARKER_DIAMETER_DP = 30f // 선택된 핀 모양 마커 지름 — 원 뷰포트(24) 기준 스케일 대상
+private const val MARKER_DIAMETER_DP = 20f // 일반 마커 지름
+private const val HIGHLIGHT_MARKER_DIAMETER_DP = 48f // 선택된 핀 모양 마커 지름 — 원 뷰포트(24) 기준 스케일 대상
+private val PIN_COLOR = Color.rgb(0x11, 0x11, 0x11)
 private const val PIN_TIP_Y_FRACTION = 22f / 24f // 핀 뾰족한 끝의 세로 위치(뷰포트 24 기준) — 앵커포인트로 쓴다
 
 @Composable
@@ -53,6 +54,7 @@ fun KakaoMapView(
     currentLocation: GeoPoint?,
     onPlaceClick: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    bottomPaddingPx: Int = 0,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -105,7 +107,12 @@ fun KakaoMapView(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(kakaoMap, places, highlightedId, currentLocation) {
+    // 바텀시트에 가려지는 만큼 아래 여백을 줘서, 선택한 장소와 내 위치가 보이는 영역의 가운데에 오게 한다.
+    LaunchedEffect(kakaoMap, bottomPaddingPx) {
+        kakaoMap?.setPadding(0, 0, 0, bottomPaddingPx)
+    }
+
+    LaunchedEffect(kakaoMap, places, highlightedId, currentLocation, bottomPaddingPx) {
         val map = kakaoMap ?: return@LaunchedEffect
         val labelManager = map.labelManager ?: return@LaunchedEffect
         val layer = labelManager.layer ?: return@LaunchedEffect
@@ -116,17 +123,17 @@ fun KakaoMapView(
         // 아이콘 라벨 안에 텍스트를 같이 넣으면 LabelStyle.padding/setTextGravity/setAnchorPoint 어느 것도
         // 아이콘-텍스트 간격에 영향을 주지 않는다(카카오맵 SDK의 알려진 제약) — 이름을 별도 라벨로 분리하고
         // Label.changePixelOffset()으로 아래로 밀어내는 방식으로 우회한다.
-        // 마커는 폴더별 색상+이모지 조합마다 다르게 생겨서 정적 리소스 대신 Canvas로 직접 그린다.
+        // 마커는 폴더 색마다 다르게 생겨서 정적 리소스 대신 Canvas로 직접 그린다.
         // 같은 폴더의 장소가 여럿이면 비트맵을 매번 새로 만들 필요 없이 이 안에서 재사용한다.
-        val styleCache = mutableMapOf<Triple<Int, String, Boolean>, LabelStyles>()
-        fun stylesFor(color: Int, icon: String, highlighted: Boolean): LabelStyles =
-            styleCache.getOrPut(Triple(color, icon, highlighted)) {
+        val styleCache = mutableMapOf<Pair<Int, Boolean>, LabelStyles>()
+        fun stylesFor(color: Int, highlighted: Boolean): LabelStyles =
+            styleCache.getOrPut(color to highlighted) {
                 // 핀 모양은 뾰족한 끝이 좌표를 가리켜야 해서 앵커가 하단인 반면, 일반 원형 마커는
                 // 중심이 곧 좌표라 앵커가 중앙이다.
                 val style = if (highlighted) {
-                    LabelStyle.from(context.pinMarkerBitmap(color, icon)).setAnchorPoint(0.5f, PIN_TIP_Y_FRACTION)
+                    LabelStyle.from(context.pinMarkerBitmap(color)).setAnchorPoint(0.5f, PIN_TIP_Y_FRACTION)
                 } else {
-                    LabelStyle.from(context.circleMarkerBitmap(color, icon)).setAnchorPoint(0.5f, 0.5f)
+                    LabelStyle.from(context.circleMarkerBitmap(color)).setAnchorPoint(0.5f, 0.5f)
                 }
                 labelManager.addLabelStyles(LabelStyles.from(style))!!
             }
@@ -144,7 +151,7 @@ fun KakaoMapView(
             val latLng = place.toLatLngOrNull() ?: return@forEach
             val isHighlighted = place.id == highlightedId
             val iconOptions = LabelOptions.from(place.id, latLng)
-                .setStyles(stylesFor(place.folderColor, place.folderIcon, isHighlighted))
+                .setStyles(stylesFor(place.folderColor, isHighlighted))
             layer.addLabel(iconOptions)
             if (isHighlighted) focusLatLng = latLng
 
@@ -197,51 +204,28 @@ private fun Context.vectorDrawableToBitmap(resId: Int): Bitmap {
     return bitmap
 }
 
-/** 색이 있는 동그라미 배경 위에 이모지 아이콘을 얹은 마커를 직접 그린다 — 폴더마다 색·아이콘이 달라서
- * 정적 드로어블로는 표현이 안 된다. 이모지는 시스템 폰트로 그려지므로 별도 벡터 리소스가 필요 없다. */
-private fun Context.circleMarkerBitmap(colorInt: Int, icon: String): Bitmap {
+/** 일반 마커: 폴더 색 점에 흰 테두리. 폴더마다 색이 달라서 정적 드로어블 대신 직접 그린다. */
+private fun Context.circleMarkerBitmap(colorInt: Int): Bitmap {
     val density = resources.displayMetrics.density
-    val diameterPx = MARKER_DIAMETER_DP * density
-    val strokePx = 2f * density
-    val size = diameterPx.toInt().coerceAtLeast(1)
+    val size = (MARKER_DIAMETER_DP * density).toInt().coerceAtLeast(1)
     val bitmap = createBitmap(size, size)
     val canvas = Canvas(bitmap)
     val center = size / 2f
-    val radius = center - strokePx / 2f
-
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorInt; style = Paint.Style.FILL }
-    canvas.drawCircle(center, center, radius, fillPaint)
-
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = strokePx
-    }
-    canvas.drawCircle(center, center, radius, strokePaint)
-
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        textSize = size * 0.42f
-    }
-    val textY = center - (textPaint.descent() + textPaint.ascent()) / 2f
-    canvas.drawText(icon, center, textY, textPaint)
-
+    canvas.drawCircle(center, center, center, fillPaint(Color.WHITE))
+    canvas.drawCircle(center, center, center - 3f * density, fillPaint(colorInt))
     return bitmap
 }
 
-/** 선택된 마커는 위가 둥글고 아래가 뾰족한 전형적인 핀(물방울) 모양으로 그린다 — 예전에 쓰던
- * 정적 드로어블(ic_map_pin.xml)과 같은 경로를 폴더 색으로 채워서 재현하고, 둥근 머리 부분
- * 가운데에 폴더 이모지 아이콘을 얹는다. 뾰족한 끝이 좌표를 가리키므로 앵커는 [PIN_TIP_Y_FRACTION]
- * (하단)을 쓴다 — [stylesFor] 참고. */
-private fun Context.pinMarkerBitmap(colorInt: Int, icon: String): Bitmap {
+/** 선택된 마커: 검은 핀 머리에 흰 원, 그 안에 폴더 색 점. 뾰족한 끝이 좌표를 가리키므로
+ * 앵커는 [PIN_TIP_Y_FRACTION](하단)을 쓴다. */
+private fun Context.pinMarkerBitmap(colorInt: Int): Bitmap {
     val density = resources.displayMetrics.density
     val size = (HIGHLIGHT_MARKER_DIAMETER_DP * density).toInt().coerceAtLeast(1)
     val scale = size / 24f
     val bitmap = createBitmap(size, size)
     val canvas = Canvas(bitmap)
 
-    // ic_map_pin.xml의 pathData(M12,4 C7.58,4 4,7.58 4,12 C4,16.42 12,22 12,22 C12,22 20,16.42 20,12
-    // C20,7.58 16.42,4 12,4 Z)를 그대로 옮기되 24 단위 뷰포트를 비트맵 크기에 맞게 스케일한다.
+    // 24 단위 뷰포트의 핀 경로(M12,4 C7.58,4 4,7.58 4,12 C4,16.42 12,22 12,22 ...)를 비트맵 크기에 맞게 스케일한다.
     val path = Path().apply {
         moveTo(12f * scale, 4f * scale)
         cubicTo(7.58f * scale, 4f * scale, 4f * scale, 7.58f * scale, 4f * scale, 12f * scale)
@@ -250,26 +234,23 @@ private fun Context.pinMarkerBitmap(colorInt: Int, icon: String): Bitmap {
         cubicTo(20f * scale, 7.58f * scale, 16.42f * scale, 4f * scale, 12f * scale, 4f * scale)
         close()
     }
-
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorInt; style = Paint.Style.FILL }
-    canvas.drawPath(path, fillPaint)
-
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
-    }
-    canvas.drawPath(path, strokePaint)
-
-    // 둥근 머리 부분의 중심은 원본 뷰포트 기준 (12, 12).
-    val headCenterX = 12f * scale
-    val headCenterY = 12f * scale
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        textSize = size * 0.28f
-    }
-    val textY = headCenterY - (textPaint.descent() + textPaint.ascent()) / 2f
-    canvas.drawText(icon, headCenterX, textY, textPaint)
-
+    canvas.drawPath(path, fillPaint(PIN_COLOR))
+    canvas.drawPath(
+        path,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+        },
+    )
+    // 둥근 머리의 중심은 뷰포트 기준 (12, 12).
+    val headCenter = 12f * scale
+    canvas.drawCircle(headCenter, headCenter, 4.4f * scale, fillPaint(Color.WHITE))
+    canvas.drawCircle(headCenter, headCenter, 2.6f * scale, fillPaint(colorInt))
     return bitmap
+}
+
+private fun fillPaint(colorInt: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = colorInt
+    style = Paint.Style.FILL
 }

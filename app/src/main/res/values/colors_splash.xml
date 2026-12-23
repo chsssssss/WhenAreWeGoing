@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 런처 아이콘 배경(drawable/ic_launcher_background.xml)과 같은 오렌지 -->
-    <color name="splash_brand">#E2693D</color>
-    <!-- 라이트: 화면 전체를 브랜드 오렌지로 채워 런처 아이콘과 같은 인상을 준다 -->
-    <color name="splash_background">@color/splash_brand</color>
+    <!-- 런처 아이콘 배경(drawable/ic_launcher_background.xml)과 같은 검정. 스플래시에선 아이콘 뒤 원에 쓴다. -->
+    <color name="splash_icon_background">#111111</color>
+    <!-- 앱 첫 화면(흰 바탕)과 이어지게 화면 배경은 앱 배경색과 맞춘다. -->
+    <color name="splash_background">#FFFFFF</color>
 </resources>
